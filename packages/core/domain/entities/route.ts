@@ -15,6 +15,8 @@ export interface RouteStop {
    * stand elsewhere), for the map to mark. `nodeIds` stays for app versions without `places`.
    */
   alsoAt?: { itemId: string; nodeIds: string[]; places?: RouteStopPlace[] }[];
+  /** The other departments the admin marked as one shelf with this stop: lit up with it, as one destination. */
+  shelfNodeIds?: string[];
 }
 
 /** Another place to take an item from: what stands for it there, and what sets it apart ("שישיות"). */

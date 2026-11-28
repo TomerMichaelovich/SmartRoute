@@ -6,7 +6,8 @@ import { ChecklistItem } from "./ChecklistItem";
 
 export interface ChecklistStopView {
   stop: RouteStop;
-  items: Array<{ id: string; displayName: string; imageUrl?: string }>;
+  /** `chosen`: what the shopper chose for the line ("שישייה", "תנובה 3% 1 ל'"), shown small under it. */
+  items: Array<{ id: string; displayName: string; chosen?: string; imageUrl?: string }>;
 }
 
 interface ChecklistProps {
@@ -49,6 +50,7 @@ export function Checklist({
                   key={item.id}
                   id={item.id}
                   displayName={item.displayName}
+                  subtitle={item.chosen}
                   imageUrl={item.imageUrl}
                   checked={checkedItemIds.has(item.id)}
                   notFound={notFoundItemIds.has(item.id)}

@@ -537,18 +537,21 @@ export const he = {
     showUnresolved: "אילו?",
     hideUnresolved: "הסתרה",
     // On the map: another area that carries what the shopper is heading to.
-    alsoHere(name: string, more: number): string {
-      return more > 0 ? `גם כאן: ${name} +${more}` : `גם כאן: ${name}`;
-    },
+    alsoHere: "גם כאן",
     // The same area, named by what sets it apart from the stop ("שישיות כאן").
     placeHere(label: string): string {
       return `${label} כאן`;
     },
-    // Under the map: where else the item can be taken from.
-    otherPlace(name: string, label: string | undefined, location: string): string {
-      return label ? `${name}: ${label} ב${location}` : `${name} גם ב${location}`;
+    // Under the map, one thin line: "קולה גם ב:" and a button per place.
+    otherPlacesLead(name: string): string {
+      return `${name} גם ב:`;
     },
-    takeMeThere: "קח אותי לכאן",
+    otherPlaceButton(label: string | undefined, location: string): string {
+      return label ? `${label} · ${location}` : location;
+    },
+    takeMeTo(place: string): string {
+      return `קח אותי ל${place}`;
+    },
     finishShopping: "סיימתי לקנות",
     // Mobile's finish alert. finishedSavedBody only when /api/trips actually
     // wrote a history entry (logged-in owner) - guests get the plain body.

@@ -238,6 +238,7 @@ export const routeStopSchema = z.object({
       }),
     )
     .optional(),
+  shelfNodeIds: z.array(z.string()).optional(),
 });
 
 export const routeSchema = z.object({

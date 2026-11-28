@@ -211,9 +211,26 @@ export function StoreMap({
   const trail = footstepTrailMetrics(mapWidth, footstepScale);
   const footstepSize = trail.size;
   const footsteps = computeFootstepPlacements(routePathPoints, trail.stepDistance, trail.footOffset);
+  // The rest of the stop's shelf, when the admin marked it as one: lit up with it, as one destination.
+  const shelfNodes = (currentStop?.shelfNodeIds ?? []).flatMap((id) => nodeById.get(id) ?? []);
+  // A label goes in the middle of its area, and only where it can be read: next to the stop's own
+  // marker or another label it's left out, and the dashed area says enough.
+  const center = (node: MapNode) => {
+    const points = node.area && node.area.length >= 3 ? node.area : [node.position];
+    return {
+      x: (points.reduce((sum, p) => sum + p.x, 0) / points.length) * mapWidth,
+      y: (points.reduce((sum, p) => sum + p.y, 0) / points.length) * mapHeight,
+    };
+  };
+  const minLabelGap = minorLabelFontSize * 3.5;
+  const taken = currentNode ? [{ x: currentNode.position.x * mapWidth, y: currentNode.position.y * mapHeight }] : [];
   const otherPlaceNodes = otherPlaces.flatMap((place) => {
     const node = nodeById.get(place.nodeId);
-    return node ? [{ ...place, node }] : [];
+    if (!node) return [];
+    const at = center(node);
+    const readable = taken.every((p) => Math.hypot(p.x - at.x, p.y - at.y) >= minLabelGap);
+    if (readable) taken.push(at);
+    return [{ ...place, node, at, readable }];
   });
 
   return (
@@ -252,6 +269,20 @@ export function StoreMap({
             ),
           )}
 
+          {shelfNodes.map((node) =>
+            node.area && node.area.length >= 3 ? (
+              <Polygon
+                key={`shelf-${node.id}`}
+                points={node.area.map((p) => `${p.x * mapWidth},${p.y * mapHeight}`).join(" ")}
+                fill="#38bdf8"
+                fillOpacity={0.35}
+                stroke="#0ea5e9"
+                strokeWidth={3 * scale}
+                strokeLinejoin="round"
+              />
+            ) : null,
+          )}
+
           {/* The department the shopper is heading to, lit up in light blue where the admin outlined it. */}
           {currentNode?.area && currentNode.area.length >= 3 && (
             <Polygon
@@ -269,18 +300,20 @@ export function StoreMap({
           ))}
 
           {/* Under the current stop's marker and name, which matter more if they overlap. */}
-          {otherPlaceNodes.map(({ node, label }) => (
-            <LabelPill
-              key={`other-label-${node.id}`}
-              text={label}
-              x={node.position.x * mapWidth}
-              y={node.position.y * mapHeight}
-              fontSize={minorLabelFontSize}
-              color="#0369a1"
-              mapWidth={mapWidth}
-              scale={scale}
-            />
-          ))}
+          {otherPlaceNodes.map(({ node, label, at, readable }) =>
+            readable ? (
+              <LabelPill
+                key={`other-label-${node.id}`}
+                text={label}
+                x={at.x}
+                y={at.y}
+                fontSize={minorLabelFontSize}
+                color="#0369a1"
+                mapWidth={mapWidth}
+                scale={scale}
+              />
+            ) : null,
+          )}
 
           {nodes.map((node) => {
             const cx = node.position.x * mapWidth;

@@ -237,8 +237,14 @@ export function buildRoute(params: BuildRouteParams): Route {
 
   const stops: RouteStop[] = optimizedOrder.map((nodeId, index) => {
     const mapNode = graph.nodes.get(nodeId)!;
+    // One shelf the map splits into departments: one destination, decided in front of it.
+    const shelfNodeIds = mapNode.shelfId
+      ? nodes.filter((n) => n.id !== nodeId && n.shelfId === mapNode.shelfId).map((n) => n.id)
+      : [];
     const alsoAt = (itemsByNode.get(nodeId) ?? []).flatMap((itemId) => {
-      const places = (alternativePlaces?.get(itemId) ?? []).filter((p) => p.nodeId !== nodeId && graph.nodes.has(p.nodeId));
+      const places = (alternativePlaces?.get(itemId) ?? []).filter(
+        (p) => p.nodeId !== nodeId && graph.nodes.has(p.nodeId) && !shelfNodeIds.includes(p.nodeId),
+      );
       return places.length > 0 ? [{ itemId, nodeIds: places.map((p) => p.nodeId), places }] : [];
     });
     return {
@@ -252,6 +258,7 @@ export function buildRoute(params: BuildRouteParams): Route {
       // finishes at last, rather than only from the stop that's last in TSP order.
       pathToCheckout: reconstructPath(dijkstraByNode.get(nodeId)!.previous, checkout.id),
       ...(alsoAt.length > 0 ? { alsoAt } : {}),
+      ...(shelfNodeIds.length > 0 ? { shelfNodeIds } : {}),
     };
   });
 

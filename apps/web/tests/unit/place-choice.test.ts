@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeHebrewText } from "@smartroute/core/application/classification/normalize-hebrew-text";
-import { type PlaceProximity, placeCandidates, placeDecisions, placeProximity, placeQuestions } from "@smartroute/core/application/routing/place-choice";
+import { type SharedShelves, placeCandidates, placeDecisions, placeQuestions, sharedShelves } from "@smartroute/core/application/routing/place-choice";
 import { buildRoute, choosePlaces } from "@smartroute/core/application/routing/route-service";
 import type { Product } from "@smartroute/core/domain/entities/product";
 import type { ProductListing } from "@smartroute/core/domain/entities/product-listing";
@@ -192,39 +192,33 @@ describe("place choice with products imported from a price file", () => {
     const spread2 = { ...imported("sku-spread2", "חומוס צבר 400 גרם", ["חומוס"], "729-spread2"), shelfGroup: "chilled-salads-dips" };
     const canned = { ...imported("sku-canned", "גרגירי חומוס 800 גרם", ["חומוס"], "729-canned"), shelfGroup: "canned-legumes" };
     const line: ShoppingListItem = { id: "1", rawText: "חומוס", classification: { rawText: "חומוס", matchedAlias: "חומוס", confidence: 1, source: "alias" } };
-    const apart: PlaceProximity = { distance: (a, b) => (a === b ? 0 : 500), near: 100 };
-    const adjacent: PlaceProximity = { distance: (a, b) => (a === b ? 0 : 50), near: 100 };
-    const ask = (placed: ProductListing[], proximity: PlaceProximity) =>
-      placeQuestions([line], STORE_ID, [...demoProductListings, ...placed], [...demoProducts, spread, spread2, canned], undefined, undefined, proximity);
+    const unmarked = sharedShelves(demoNodes);
+    const ask = (placed: ProductListing[], shelves: SharedShelves) =>
+      placeQuestions([line], STORE_ID, [...demoProductListings, ...placed], [...demoProducts, spread, spread2, canned], undefined, undefined, shelves);
 
-    it("doesn't ask about different products standing next to each other", () => {
-      expect(ask([at(spread, "n-dairy"), at(canned, "n-produce")], adjacent)).toEqual([]);
+    it("asks about different products in two places, however close they stand, unless marked as one shelf", () => {
+      // Produce and bakery are next to each other on the demo map: closeness alone settles nothing.
+      expect(ask([at(spread, "n-produce"), at(canned, "n-bakery")], unmarked)).toHaveLength(1);
+      const marked = demoNodes.map((n) => (n.id === "n-produce" || n.id === "n-bakery" ? { ...n, shelfId: "shelf-1" } : n));
+      expect(ask([at(spread, "n-produce"), at(canned, "n-bakery")], sharedShelves(marked))).toEqual([]);
     });
 
     it("doesn't ask about one kind of product in places apart", () => {
-      expect(ask([at(spread, "n-dairy"), at(spread2, "n-produce")], apart)).toEqual([]);
+      expect(ask([at(spread, "n-dairy"), at(spread2, "n-produce")], unmarked)).toEqual([]);
     });
 
     it("asks about different products apart, one option per kind", () => {
-      const [question] = ask([at(spread, "n-dairy"), at(spread2, "n-beverages"), at(canned, "n-produce")], apart);
+      const [question] = ask([at(spread, "n-dairy"), at(spread2, "n-beverages"), at(canned, "n-produce")], unmarked);
       expect(question.options).toHaveLength(2);
       expect(question.options.map((o) => o.productIds.length).sort()).toEqual([1, 2]);
     });
 
-    it("measures on foot, the shorter way round", () => {
-      const proximity = placeProximity(demoNodes, demoEdges, demoStore.mapWidth, demoStore.mapHeight);
-      expect(proximity.distance("n-produce", "n-bakery")).toBe(proximity.distance("n-bakery", "n-produce"));
-      expect(proximity.distance("n-produce", "n-produce")).toBe(0);
-    });
-
-    it("treats departments marked as one shelf as the same spot, however far their points are", () => {
-      const plain = placeProximity(demoNodes, demoEdges, demoStore.mapWidth, demoStore.mapHeight);
-      expect(plain.distance("n-produce", "n-meat-fish")).toBeGreaterThan(plain.near);
-      const marked = demoNodes.map((n) => (n.id === "n-produce" || n.id === "n-meat-fish" ? { ...n, shelfId: "shelf-1" } : n));
-      const proximity = placeProximity(marked, demoEdges, demoStore.mapWidth, demoStore.mapHeight);
-      expect(proximity.distance("n-produce", "n-meat-fish")).toBe(0);
-      expect(proximity.distance("n-produce", "n-dairy")).toBe(plain.distance("n-produce", "n-dairy"));
-      expect(ask([at(spread, "n-produce"), at(canned, "n-meat-fish")], proximity)).toEqual([]);
+    it("a shelf is only what the admin marked", () => {
+      const marked = sharedShelves(demoNodes.map((n) => (n.id === "n-produce" || n.id === "n-meat-fish" ? { ...n, shelfId: "s1" } : n)));
+      expect(marked.sameShelf("n-produce", "n-meat-fish")).toBe(true);
+      expect(marked.sameShelf("n-produce", "n-dairy")).toBe(false);
+      expect(unmarked.sameShelf("n-produce", "n-bakery")).toBe(false);
+      expect(unmarked.sameShelf("n-produce", "n-produce")).toBe(true);
     });
 
     it("marks the other places on the stop the route takes", () => {
@@ -256,6 +250,28 @@ describe("place choice with products imported from a price file", () => {
         { itemId: "1", nodeIds: ["n-produce"], places: [{ nodeId: "n-produce", productId: canned.id, label: "שימורים" }] },
       ]);
     });
+  });
+
+  it("lights up the rest of a marked shelf with the stop, instead of offering it as another place", () => {
+    const products = [...demoProducts, bio, goat];
+    const listings = [...demoProductListings, at(bio, "n-dairy"), at(goat, "n-produce")];
+    const nodes = demoNodes.map((n) => (n.id === "n-dairy" || n.id === "n-produce" ? { ...n, shelfId: "s1" } : n));
+    const line = item("1", "יוגורט", bio.id);
+    const route = buildRoute({
+      routeId: "r",
+      storeId: STORE_ID,
+      shoppingListId: "l",
+      items: [line],
+      listings,
+      nodes,
+      edges: demoEdges,
+      mapWidth: demoStore.mapWidth,
+      mapHeight: demoStore.mapHeight,
+      alternativePlaces: new Map([["1", [{ nodeId: "n-produce", productId: goat.id }]]]),
+    });
+    expect(route.stops[0].nodeId).toBe("n-dairy");
+    expect(route.stops[0].shelfNodeIds).toEqual(["n-produce"]);
+    expect(route.stops[0].alsoAt).toBeUndefined();
   });
 
   describe("a kind tapped while typing the line", () => {
