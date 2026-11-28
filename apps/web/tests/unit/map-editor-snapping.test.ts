@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   alignPositions,
   autoStraighten,
+  boundingRect,
+  placeRectSnapped,
+  rectCorners,
   snapToGuides,
   straightOntoSegment,
 } from "@/src/presentation/components/admin/map-editor-snapping";
@@ -64,5 +67,40 @@ describe("map editor snapping", () => {
       x: 0.6,
       y: 0.85,
     });
+  });
+});
+
+describe("department area stamp", () => {
+  const size = { width: 0.1, height: 0.2 };
+
+  it("centers the rectangle on the click when nothing is near", () => {
+    const { rect, snappedX, snappedY } = placeRectSnapped({ x: 0.5, y: 0.5 }, size, [], 8, W, H);
+    expect(rect.x).toBeCloseTo(0.45);
+    expect(rect.y).toBeCloseTo(0.4);
+    expect([snappedX, snappedY]).toEqual([false, false]);
+  });
+
+  it("sits flush against a neighbour: its left side onto the other's right side, tops lined up", () => {
+    const other = { x: 0.3, y: 0.41, width: 0.1, height: 0.2 };
+    // Centered at 0.453 its left side would be at 0.403 - 3px from the neighbour's right side.
+    const { rect } = placeRectSnapped({ x: 0.453, y: 0.5 }, size, [other], 8, W, H);
+    expect(rect.x).toBeCloseTo(0.4);
+    expect(rect.y).toBeCloseTo(0.41);
+    expect(rect.width).toBe(0.1);
+  });
+
+  it("stays inside the map at its edge", () => {
+    const { rect } = placeRectSnapped({ x: 0.99, y: 0.01 }, size, [], 8, W, H);
+    expect(rect.x).toBeCloseTo(0.9);
+    expect(rect.y).toBe(0);
+  });
+
+  it("round-trips a rectangle through its corners", () => {
+    const rect = { x: 0.2, y: 0.3, width: 0.1, height: 0.05 };
+    const back = boundingRect(rectCorners(rect));
+    expect(back.x).toBeCloseTo(rect.x);
+    expect(back.y).toBeCloseTo(rect.y);
+    expect(back.width).toBeCloseTo(rect.width);
+    expect(back.height).toBeCloseTo(rect.height);
   });
 });

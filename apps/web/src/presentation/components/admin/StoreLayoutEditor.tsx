@@ -46,6 +46,9 @@ import {
   type Guides,
   alignPositions,
   autoStraighten,
+  boundingRect,
+  placeRectSnapped,
+  rectCorners,
   snapToGuides,
   straightOntoSegment,
 } from "./map-editor-snapping";
@@ -183,6 +186,10 @@ type LineTarget = { point: { x: number; y: number }; guides?: Guides } & (
 
 // Clicking this close to the first point of an area being drawn closes it (fraction of map width).
 const AREA_CLOSE_DISTANCE = 0.015;
+// The area stamp: a side this close to another area's side lines up with it (fraction of map width).
+const AREA_STAMP_SNAP_DISTANCE = 0.012;
+// The stamp's size before any area exists to take it from (fractions of the map).
+const AREA_STAMP_DEFAULT_SIZE = { width: 0.06, height: 0.04 };
 
 // Rough Heebo width per Hebrew letter, to size the label's box without measuring.
 const LABEL_CHAR_WIDTH_EM = 0.6;
@@ -448,7 +455,31 @@ export function StoreLayoutEditor({
     };
   }, [lineMode, lineDraft, mapWidth, mapHeight]);
   // A department's area being drawn: each click on the map adds a corner; the lines follow the cursor.
-  const [areaDraft, setAreaDraft] = useState<{ nodeId: string; points: Array<{ x: number; y: number }> } | null>(null);
+  // As a stamp, one click places a rectangle of the stamp's size - every department the same.
+  const [areaDraft, setAreaDraft] = useState<{
+    nodeId: string;
+    mode: "corners" | "stamp";
+    points: Array<{ x: number; y: number }>;
+  } | null>(null);
+  // The stamp's size (fractions of the map), kept per store in this browser.
+  const stampStorageKey = `navio:area-stamp:${storeId}`;
+  const [stampSize, setStampSizeState] = useState<{ width: number; height: number } | null>(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(stampStorageKey) ?? "null");
+      return saved && saved.width > 0 && saved.height > 0 ? { width: saved.width, height: saved.height } : null;
+    } catch {
+      return null;
+    }
+  });
+  function setStampSize(size: { width: number; height: number }) {
+    const clamped = { width: Math.min(1, Math.max(0.002, size.width)), height: Math.min(1, Math.max(0.002, size.height)) };
+    setStampSizeState(clamped);
+    try {
+      window.localStorage.setItem(stampStorageKey, JSON.stringify(clamped));
+    } catch {
+      // Not remembered - the stamp still works for this visit.
+    }
+  }
   const [areaCursor, setAreaCursor] = useState<{ x: number; y: number } | null>(null);
   // Read by the Esc handler, which is registered once.
   useEffect(() => {
@@ -885,12 +916,37 @@ export function StoreLayoutEditor({
     setVideoDrag(null);
   }
 
-  function startAreaDrawing(nodeId: string) {
+  function startAreaDrawing(nodeId: string, mode: "corners" | "stamp" = "corners") {
     closePopups();
     setPlacingNode(false);
     setPlacingVideo(false);
     setAreaCursor(null);
-    setAreaDraft({ nodeId, points: [] });
+    setAreaDraft({ nodeId, mode, points: [] });
+  }
+
+  /** The stamp's size: as last set, else the first area already on the map, else a default. */
+  function currentStampSize(): { width: number; height: number } {
+    if (stampSize) return stampSize;
+    const first = nodes.find((n) => n.type === "department" && n.area && n.area.length >= 3);
+    if (first?.area) {
+      const { width, height } = boundingRect(first.area);
+      if (width > 0 && height > 0) return { width, height };
+    }
+    return AREA_STAMP_DEFAULT_SIZE;
+  }
+
+  /** Where a click would stamp the area: centered on the cursor, its sides flush with nearby areas (Alt: free). */
+  function placeAreaStamp(cursor: { x: number; y: number }, nodeId: string, altKey: boolean) {
+    const others = altKey
+      ? []
+      : nodes.flatMap((n) => (n.type === "department" && n.id !== nodeId && n.area && n.area.length >= 3 ? [boundingRect(n.area)] : []));
+    return placeRectSnapped(cursor, currentStampSize(), others, AREA_STAMP_SNAP_DISTANCE * mapWidth, mapWidth, mapHeight);
+  }
+
+  function rotateStamp() {
+    const { width, height } = currentStampSize();
+    // Same size on the map, turned: the side that ran along x now runs along y.
+    setStampSize({ width: (height * mapHeight) / mapWidth, height: (width * mapWidth) / mapHeight });
   }
 
   function cancelAreaDrawing() {
@@ -921,6 +977,10 @@ export function StoreLayoutEditor({
   function handleAreaClick(e: React.MouseEvent) {
     if (!areaDraft || saving) return;
     const cursor = screenToNormalized(e.clientX, e.clientY);
+    if (areaDraft.mode === "stamp") {
+      saveArea(areaDraft.nodeId, rectCorners(placeAreaStamp(cursor, areaDraft.nodeId, e.altKey).rect));
+      return;
+    }
     const first = areaDraft.points[0];
     // A click back on the first corner closes the shape and saves it.
     if (
@@ -1271,6 +1331,25 @@ export function StoreLayoutEditor({
       ? (edges.find((e) => e.id === Array.from(selectedEdgeIds)[0]) ?? null)
       : null;
 
+  // The area stamp's keys, by the physical key so they work on a Hebrew layout too: S stamps an area
+  // for the selected department, R turns the stamp while placing it.
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (e.code === "KeyR" && areaDraft?.mode === "stamp") {
+        e.preventDefault();
+        rotateStamp();
+      } else if (e.code === "KeyS" && !areaDraft && !lineMode && !autoConnect && singleSelectedNode?.type === "department") {
+        e.preventDefault();
+        startAreaDrawing(singleSelectedNode.id, "stamp");
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
   // Departments marked as one physical shelf, by shelf.
   const sharedShelves = new Map<string, MapNode[]>();
   for (const node of nodes) {
@@ -1298,7 +1377,10 @@ export function StoreLayoutEditor({
       : null;
   const lineEndPreview = linePendingPoint && lineTarget ? lineTarget.point : null;
   // The next corner of the area being drawn, where a click would put it.
-  const areaPlacement = areaDraft && areaCursor ? placeAreaCorner(areaCursor, shiftHeld) : null;
+  const areaPlacement =
+    areaDraft?.mode === "corners" && areaCursor ? placeAreaCorner(areaCursor, shiftHeld) : null;
+  const stampPlacement =
+    areaDraft?.mode === "stamp" && areaCursor ? placeAreaStamp(areaCursor, areaDraft.nodeId, altHeld) : null;
   const shownGuides = dragGuides ?? lineTarget?.guides ?? null;
   const lastLine = lineDraft.segments.at(-1);
   const lineNodeIds = new Set(lineDraft.points.flatMap((p) => (p.nodeId ? [p.nodeId] : [])));
@@ -1939,6 +2021,22 @@ export function StoreLayoutEditor({
 
                 {activeAreaDraft && (
                   <g>
+                    {stampPlacement && (
+                      <rect
+                        x={stampPlacement.rect.x * mapWidth}
+                        y={stampPlacement.rect.y * mapHeight}
+                        width={stampPlacement.rect.width * mapWidth}
+                        height={stampPlacement.rect.height * mapHeight}
+                        fill={AREA_FILL}
+                        fillOpacity={0.35}
+                        stroke={AREA_STROKE}
+                        strokeWidth={3}
+                        // Solid once it sits flush with another area, dashed while free.
+                        strokeDasharray={stampPlacement.snappedX || stampPlacement.snappedY ? undefined : "8 5"}
+                        vectorEffect="non-scaling-stroke"
+                        pointerEvents="none"
+                      />
+                    )}
                     {activeAreaDraft.points.length >= 3 && (
                       <polygon
                         points={toSvgPoints(activeAreaDraft.points)}
@@ -2250,7 +2348,52 @@ export function StoreLayoutEditor({
               </form>
 
               <div className="flex flex-col gap-2 rounded-lg border border-sky-200 bg-sky-50 p-2 text-sm">
-                {activeAreaDraft ? (
+                {activeAreaDraft?.mode === "stamp" ? (
+                  <>
+                    <p className="text-sky-900">
+                      לחצו על המפה במרכז האזור - המלבן יוצב שם בגודל הקבוע. צלע שקרובה לצלע של אזור אחר נצמדת
+                      אליה, כך שאזורים סמוכים יוצאים צמודים ובשורה (Alt: בלי הצמדה) · R לסיבוב · Esc לביטול
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sky-900">גודל החותמת:</span>
+                      {(["width", "height"] as const).map((side) => {
+                        const size = currentStampSize();
+                        const scale = side === "width" ? mapWidth : mapHeight;
+                        return (
+                          <label key={side} className="flex items-center gap-1 text-sky-800">
+                            {side === "width" ? "רוחב" : "גובה"}
+                            <input
+                              type="number"
+                              min={1}
+                              step={1}
+                              value={Math.round(size[side] * scale)}
+                              onChange={(e) => {
+                                const value = Number(e.target.value);
+                                if (value > 0) setStampSize({ ...size, [side]: value / scale });
+                              }}
+                              className="w-20 rounded border border-sky-300 bg-white px-1.5 py-0.5"
+                            />
+                          </label>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={rotateStamp}
+                        className="rounded-lg border border-sky-300 bg-white px-3 py-1 text-sky-800"
+                      >
+                        סיבוב (R)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={cancelAreaDrawing}
+                        className="rounded-lg border border-neutral-300 bg-white px-3 py-1 text-neutral-600"
+                      >
+                        ביטול
+                      </button>
+                    </div>
+                  </>
+                ) : activeAreaDraft ? (
                   <>
                     <p className="text-sky-900">
                       לחצו על המפה בפינות האזור, אחת אחרי השנייה. לסיום - לחצו שוב על הנקודה הראשונה או על
@@ -2300,6 +2443,27 @@ export function StoreLayoutEditor({
                     >
                       {singleSelectedNode.area ? "סימון מחדש" : "סימון אזור"}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => startAreaDrawing(singleSelectedNode.id, "stamp")}
+                      title="מלבן בגודל קבוע, אותו גודל לכל המחלקות - בלחיצה אחת (קיצור: S)"
+                      className="rounded-lg border border-sky-600 bg-white px-3 py-1 font-semibold text-sky-700"
+                    >
+                      חותמת בגודל קבוע (S)
+                    </button>
+                    {singleSelectedNode.area && singleSelectedNode.area.length >= 3 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const { width, height } = boundingRect(singleSelectedNode.area!);
+                          if (width > 0 && height > 0) setStampSize({ width, height });
+                        }}
+                        title="החותמת תהיה בגודל של האזור הזה"
+                        className="text-sky-700 hover:underline"
+                      >
+                        הגודל הזה לחותמת
+                      </button>
+                    )}
                     {singleSelectedNode.area && (
                       <button
                         type="button"

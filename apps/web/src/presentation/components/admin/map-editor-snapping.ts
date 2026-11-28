@@ -110,3 +110,67 @@ export function alignPositions<T extends Point & { id: string }>(
   const step = (sorted[sorted.length - 1][axis] - first) / (sorted.length - 1);
   return sorted.map((p, i) => ({ id: p.id, x: p.x, y: p.y, [axis]: first + step * i }));
 }
+
+/** An axis-aligned rectangle in normalized map coordinates: top-left corner and size. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The smallest axis-aligned rectangle holding every point. */
+export function boundingRect(points: readonly Point[]): Rect {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/** The rectangle's four corners, clockwise from the top-left. */
+export function rectCorners(rect: Rect): Point[] {
+  const { x, y, width, height } = rect;
+  return [
+    { x, y },
+    { x: x + width, y },
+    { x: x + width, y: y + height },
+    { x, y: y + height },
+  ];
+}
+
+/**
+ * A rectangle of the given size centered on `center`, kept inside the map, whose sides line up
+ * with the nearest side (either side) of any of `others` within `threshold` map units - on each
+ * axis on its own - so rectangles stamped one by one sit flush and in a row.
+ */
+export function placeRectSnapped(
+  center: Point,
+  size: { width: number; height: number },
+  others: readonly Rect[],
+  threshold: number,
+  mapWidth: number,
+  mapHeight: number,
+): { rect: Rect; snappedX: boolean; snappedY: boolean } {
+  const width = Math.min(size.width, 1);
+  const height = Math.min(size.height, 1);
+  const clamp = (v: number, span: number) => Math.max(0, Math.min(1 - span, v));
+  let x = clamp(center.x - width / 2, width);
+  let y = clamp(center.y - height / 2, height);
+  // Each of our two sides against each of their two sides: the shift that lines them up.
+  const best = (start: number, span: number, edges: number[], scale: number) => {
+    let shift: number | null = null;
+    for (const edge of edges) {
+      for (const side of [start, start + span]) {
+        const d = edge - side;
+        if (Math.abs(d) * scale <= threshold && (shift === null || Math.abs(d) < Math.abs(shift))) shift = d;
+      }
+    }
+    return shift;
+  };
+  const shiftX = best(x, width, others.flatMap((o) => [o.x, o.x + o.width]), mapWidth);
+  const shiftY = best(y, height, others.flatMap((o) => [o.y, o.y + o.height]), mapHeight);
+  if (shiftX !== null) x = clamp(x + shiftX, width);
+  if (shiftY !== null) y = clamp(y + shiftY, height);
+  return { rect: { x, y, width, height }, snappedX: shiftX !== null, snappedY: shiftY !== null };
+}
