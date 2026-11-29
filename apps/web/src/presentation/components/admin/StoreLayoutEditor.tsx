@@ -37,8 +37,10 @@ import {
   addWaypointLines,
   leaveShelf,
   markSameShelf,
+  moveNodes,
   removeFromMap,
   removeWaypoints,
+  shiftedPositions,
 } from "./map-draft";
 import { useMapDraft } from "./use-map-draft";
 import {
@@ -269,10 +271,9 @@ interface AddNodePopup {
   presetType?: MapNodeType;
 }
 
+/** Nodes being dragged: where each one is right now (a department's area moves with it). */
 interface DragState {
-  nodeId: string;
-  x: number;
-  y: number;
+  positions: Map<string, { x: number; y: number }>;
 }
 
 export function StoreLayoutEditor({
@@ -507,9 +508,13 @@ export function StoreLayoutEditor({
   const [, startMoveTransition] = useTransition();
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const dragStartRef = useRef<{ nodeId: string; clientX: number; clientY: number; moved: boolean } | null>(
-    null,
-  );
+  const dragStartRef = useRef<{
+    nodeId: string;
+    nodeIds: Set<string>;
+    clientX: number;
+    clientY: number;
+    moved: boolean;
+  } | null>(null);
   const justDraggedRef = useRef(false);
 
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -633,23 +638,13 @@ export function StoreLayoutEditor({
     };
   }
 
-  function otherNodePositions(nodeId: string) {
-    return nodes.filter((n) => n.id !== nodeId).map((n) => n.position);
-  }
-
   function handleAlign(mode: AlignMode) {
     const selected = nodes
       .filter((n) => selectedNodeIds.has(n.id))
       .map((n) => ({ id: n.id, x: n.position.x, y: n.position.y }));
-    const positions = new Map(alignPositions(selected, mode, mapWidth, mapHeight).map((p) => [p.id, p]));
+    const positions = new Map(alignPositions(selected, mode, mapWidth, mapHeight).map((p) => [p.id, { x: p.x, y: p.y }]));
     if (positions.size === 0) return;
-    change((m) => ({
-      ...m,
-      nodes: m.nodes.map((n) => {
-        const p = positions.get(n.id);
-        return p ? { ...n, position: { x: p.x, y: p.y } } : n;
-      }),
-    }));
+    change((m) => moveNodes(m, positions));
   }
 
   function containerOffset(clientX: number, clientY: number): { left: number; top: number } {
@@ -671,8 +666,18 @@ export function StoreLayoutEditor({
     change((m) => ({ ...m, edges: [...m.edges, edge] }));
   }
 
-  function moveNode(nodeId: string, position: { x: number; y: number }) {
-    change((m) => ({ ...m, nodes: m.nodes.map((n) => (n.id === nodeId ? { ...n, position } : n)) }));
+  /** Where a node is drawn: mid-drag, where it's being dragged to. */
+  function livePosition(node: MapNode): { x: number; y: number } {
+    return dragState?.positions.get(node.id) ?? node.position;
+  }
+
+  /** A department's area as drawn: mid-drag, moved along with its point. */
+  function liveArea(node: MapNode): Array<{ x: number; y: number }> | undefined {
+    const to = dragState?.positions.get(node.id);
+    if (!node.area || !to) return node.area;
+    const dx = to.x - node.position.x;
+    const dy = to.y - node.position.y;
+    return node.area.map((p) => ({ x: p.x + dx, y: p.y + dy }));
   }
 
   /** The add-node popup's form: a name is a must for a department only. */
@@ -854,10 +859,21 @@ export function StoreLayoutEditor({
     setSelectedNodeIds((prev) => (prev.size === 1 && prev.has(node.id) ? new Set() : new Set([node.id])));
   }
 
+  // Dragging a node that's part of a selection of several moves the whole selection together;
+  // otherwise only that node. The grabbed node snaps to guides/grid, the rest keep their offsets.
   function handleNodePointerDown(e: React.PointerEvent<SVGGElement>, node: MapNode) {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragStartRef.current = { nodeId: node.id, clientX: e.clientX, clientY: e.clientY, moved: false };
+    const group = selectedNodeIds.size > 1 && selectedNodeIds.has(node.id) ? new Set(selectedNodeIds) : new Set([node.id]);
+    dragStartRef.current = { nodeId: node.id, nodeIds: group, clientX: e.clientX, clientY: e.clientY, moved: false };
+  }
+
+  /** Where the dragged nodes land with the grabbed one under the cursor. */
+  function draggedPositions(e: React.PointerEvent, node: MapNode, group: ReadonlySet<string>) {
+    const others = nodes.filter((n) => !group.has(n.id)).map((n) => n.position);
+    const { point, guides } = placePoint(screenToNormalized(e.clientX, e.clientY), others, e.altKey);
+    const positions = shiftedPositions(nodes, group, point.x - node.position.x, point.y - node.position.y);
+    return { positions, guides };
   }
 
   function handleNodePointerMove(e: React.PointerEvent<SVGGElement>, node: MapNode) {
@@ -867,8 +883,8 @@ export function StoreLayoutEditor({
     const dy = e.clientY - start.clientY;
     if (!start.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
     start.moved = true;
-    const { point, guides } = placePoint(screenToNormalized(e.clientX, e.clientY), otherNodePositions(node.id), e.altKey);
-    setDragState({ nodeId: node.id, ...point });
+    const { positions, guides } = draggedPositions(e, node, start.nodeIds);
+    setDragState({ positions });
     setDragGuides(guides);
   }
 
@@ -879,12 +895,34 @@ export function StoreLayoutEditor({
 
     if (start.moved) {
       justDraggedRef.current = true;
-      const { point } = placePoint(screenToNormalized(e.clientX, e.clientY), otherNodePositions(node.id), e.altKey);
+      const { positions } = draggedPositions(e, node, start.nodeIds);
       setDragState(null);
       setDragGuides(null);
-      moveNode(node.id, point);
+      change((m) => moveNodes(m, positions));
     }
   }
+
+  // Arrow keys move the selected nodes (a department's area with it): 1 screen pixel, 10 with
+  // Shift. A held key is one undo step. Not while a field has focus, a line is being drawn (the
+  // arrows nudge the line there) or an area is being marked.
+  useEffect(() => {
+    if (selectedNodeIds.size === 0 || lineMode || areaDraft) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      const nudge = ARROW_NUDGES[e.key];
+      if (!nudge || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      e.preventDefault();
+      const widthPx = svgRef.current?.getBoundingClientRect().width || mapWidth;
+      const units = ((e.shiftKey ? 10 : 1) * mapWidth) / widthPx;
+      const ids = selectedNodeIds;
+      change((m) => moveNodes(m, shiftedPositions(m.nodes, ids, (nudge[0] * units) / mapWidth, (nudge[1] * units) / mapHeight)), {
+        merge: e.repeat,
+      });
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
 
   // A video pin drags like a node; a press without dragging plays the video.
   function handleVideoPointerDown(e: React.PointerEvent<SVGGElement>, video: StoreMapVideo) {
@@ -1674,7 +1712,7 @@ export function StoreLayoutEditor({
 
             <p className="text-xs text-neutral-500">
               {editMode === "move"
-                ? "גררו צומת כדי להזיז אותו · לחצו על צומת כדי לבחור אותו (מחלקה: שיוך מוצרים) · גררו על שטח ריק כדי לסמן כמה צמתים · Ctrl+לחיצה לבחירה מרובה · Esc לביטול בחירה"
+                ? "גררו צומת כדי להזיז אותו (מחלקה זזה עם האזור שלה; גרירת צומת מתוך בחירה מרובה מזיזה את כולם) · החצים במקלדת מזיזים את הצמתים שנבחרו (Shift - צעד גדול) · לחצו על צומת כדי לבחור אותו (מחלקה: שיוך מוצרים) · גררו על שטח ריק כדי לסמן כמה צמתים · Ctrl+לחיצה לבחירה מרובה · Esc לביטול בחירה"
                 : "לחצו על המפה להוספת נקודת ציון · כשצומת נבחר, לחיצה על המפה מוסיפה נקודה ומחברת אליה (לחיצות ברצף = מסדרון) · לחצו על צומת ואז על צומת נוסף כדי לחבר ביניהם · \"הוספת מחלקה\" ואז לחיצה על המפה מוסיפה מחלקה/כניסה/קופה · Esc לביטול בחירה"}
             </p>
 
@@ -1839,7 +1877,7 @@ export function StoreLayoutEditor({
                   node.type === "department" && node.area && node.id !== activeAreaDraft?.nodeId ? (
                     <polygon
                       key={`area-${node.id}`}
-                      points={toSvgPoints(node.area)}
+                      points={toSvgPoints(liveArea(node)!)}
                       fill={AREA_FILL}
                       fillOpacity={selectedNodeIds.has(node.id) ? 0.4 : 0.15}
                       stroke={AREA_STROKE}
@@ -1855,7 +1893,7 @@ export function StoreLayoutEditor({
                   <polyline
                     key={`shelf-${shelfId}`}
                     points={[...members]
-                      .map((n) => (dragState?.nodeId === n.id ? { x: dragState.x, y: dragState.y } : n.position))
+                      .map(livePosition)
                       .sort((a, b) => a.x - b.x || a.y - b.y)
                       .map((p) => `${p.x * mapWidth},${p.y * mapHeight}`)
                       .join(" ")}
@@ -1873,10 +1911,10 @@ export function StoreLayoutEditor({
                   const to = nodeById.get(edge.toNodeId);
                   if (!from || !to) return null;
                   const isSelected = selectedEdgeIds.has(edge.id);
-                  const x1 = from.position.x * mapWidth;
-                  const y1 = from.position.y * mapHeight;
-                  const x2 = to.position.x * mapWidth;
-                  const y2 = to.position.y * mapHeight;
+                  const x1 = livePosition(from).x * mapWidth;
+                  const y1 = livePosition(from).y * mapHeight;
+                  const x2 = livePosition(to).x * mapWidth;
+                  const y2 = livePosition(to).y * mapHeight;
                   return (
                     <g key={edge.id}>
                       <line
@@ -1904,9 +1942,8 @@ export function StoreLayoutEditor({
                 })}
 
                 {nodes.map((node) => {
-                  const isDragging = dragState?.nodeId === node.id;
-                  const x = (isDragging ? dragState!.x : node.position.x) * mapWidth;
-                  const y = (isDragging ? dragState!.y : node.position.y) * mapHeight;
+                  const x = livePosition(node).x * mapWidth;
+                  const y = livePosition(node).y * mapHeight;
                   const isHiddenDepartment = hideDepartments && node.type === "department";
                   const radius = nodeRadius(isHiddenDepartment ? "waypoint" : node.type);
                   // A node a line being drawn starts or ends at shows as selected, so it's clear the line joins it.

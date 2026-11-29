@@ -138,6 +138,53 @@ export function pushChange(history: MapHistory | null, current: MapState, next: 
   return { base: from.base, past: [...from.past, from.present], present: next };
 }
 
+/**
+ * Like pushChange, but the edit joins the last undo step instead of adding one - a held arrow key
+ * moving the selection is one step back, not one per repeat.
+ */
+export function mergeChange(history: MapHistory | null, current: MapState, next: MapState): MapHistory | null {
+  if (!history || history.past.length === 0) return pushChange(history, current, next);
+  if (next === history.present) return history;
+  return { ...history, present: next };
+}
+
+/** Moves these nodes to their new positions; a department's area moves along with its point. */
+export function moveNodes(map: MapState, positions: ReadonlyMap<string, GeoPoint>): MapState {
+  if (positions.size === 0) return map;
+  return {
+    ...map,
+    nodes: map.nodes.map((n) => {
+      const to = positions.get(n.id);
+      if (!to || samePoint(to, n.position)) return n;
+      const dx = to.x - n.position.x;
+      const dy = to.y - n.position.y;
+      return n.area
+        ? { ...n, position: to, area: n.area.map((p) => ({ x: p.x + dx, y: p.y + dy })) }
+        : { ...n, position: to };
+    }),
+  };
+}
+
+/**
+ * Where these nodes land when all move by (dx, dy) together, the move cut short so none leaves
+ * the map - the group keeps its shape at the edge.
+ */
+export function shiftedPositions(
+  nodes: readonly MapNode[],
+  nodeIds: ReadonlySet<string>,
+  dx: number,
+  dy: number,
+): Map<string, GeoPoint> {
+  const moving = nodes.filter((n) => nodeIds.has(n.id));
+  if (moving.length === 0) return new Map();
+  const xs = moving.map((n) => n.position.x);
+  const ys = moving.map((n) => n.position.y);
+  const clamp = (d: number, min: number, max: number) => Math.max(-min, Math.min(1 - max, d));
+  const sx = clamp(dx, Math.min(...xs), Math.max(...xs));
+  const sy = clamp(dy, Math.min(...ys), Math.max(...ys));
+  return new Map(moving.map((n) => [n.id, { x: n.position.x + sx, y: n.position.y + sy }]));
+}
+
 /** One step back; back at the saved map there is no draft any more. */
 export function undoChange(history: MapHistory | null): MapHistory | null {
   if (!history || history.past.length <= 1) return null;

@@ -9,10 +9,13 @@ import {
   hasMapChanges,
   leaveShelf,
   markSameShelf,
+  mergeChange,
+  moveNodes,
   pushChange,
   rebaseHistory,
   removeFromMap,
   removeWaypoints,
+  shiftedPositions,
   undoChange,
 } from "@/src/presentation/components/admin/map-draft";
 import {
@@ -236,5 +239,45 @@ describe("drawing lines on the draft", () => {
     expect(back.pendingFrom).toBe("a");
     expect(back.points.map((p) => p.key)).toEqual(["a"]);
     expect(undoLastLineStep(back)).toEqual(EMPTY_LINE_DRAFT);
+  });
+});
+
+describe("moving nodes", () => {
+  const dept: MapNode = {
+    ...node("d", 0.5, 0.5, "department"),
+    area: [
+      { x: 0.4, y: 0.4 },
+      { x: 0.6, y: 0.4 },
+      { x: 0.6, y: 0.6 },
+    ],
+  };
+  const map: MapState = { nodes: [dept, node("w", 0.1, 0.1)], edges: [], videoPositions: {} };
+
+  it("moves a department's area along with its point", () => {
+    const moved = moveNodes(map, new Map([["d", { x: 0.6, y: 0.5 }]]));
+    const d = moved.nodes.find((n) => n.id === "d")!;
+    expect(d.position).toEqual({ x: 0.6, y: 0.5 });
+    expect(d.area!.map((p) => [Number(p.x.toFixed(6)), Number(p.y.toFixed(6))])).toEqual([
+      [0.5, 0.4],
+      [0.7, 0.4],
+      [0.7, 0.6],
+    ]);
+    expect(moved.nodes.find((n) => n.id === "w")).toBe(map.nodes[1]);
+  });
+
+  it("keeps the group's shape when the move would take one off the map", () => {
+    const positions = shiftedPositions(map.nodes, new Set(["d", "w"]), -0.3, 0.2);
+    // w can only go 0.1 left, so the whole group goes 0.1 left; down is free.
+    expect(positions.get("w")!.x).toBeCloseTo(0);
+    expect(positions.get("d")!.x).toBeCloseTo(0.4);
+    expect(positions.get("d")!.y).toBeCloseTo(0.7);
+  });
+
+  it("merges a repeated move into the last undo step", () => {
+    const first = pushChange(null, map, moveNodes(map, new Map([["w", { x: 0.2, y: 0.1 }]])));
+    const held = mergeChange(first, map, moveNodes(first!.present, new Map([["w", { x: 0.3, y: 0.1 }]])));
+    expect(held!.past).toHaveLength(1);
+    expect(held!.present.nodes[1].position).toEqual({ x: 0.3, y: 0.1 });
+    expect(undoChange(held)).toBeNull();
   });
 });

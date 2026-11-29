@@ -5,6 +5,7 @@ import {
   type MapState,
   diffMap,
   hasMapChanges,
+  mergeChange,
   pushChange,
   rebaseHistory,
   undoChange,
@@ -29,10 +30,12 @@ export function useMapDraft(saved: MapState) {
   const map = history?.present ?? saved;
   const isDirty = useMemo(() => (history ? hasMapChanges(diffMap(history.base, history.present)) : false), [history]);
 
-  function change(update: (map: MapState) => MapState) {
+  /** `merge`: the edit joins the last undo step instead of adding one. */
+  function change(update: (map: MapState) => MapState, options?: { merge?: boolean }) {
     if (saving) return;
     setSaveError(null);
-    setHistory((h) => pushChange(h, saved, update(h?.present ?? saved)));
+    const add = options?.merge ? mergeChange : pushChange;
+    setHistory((h) => add(h, saved, update(h?.present ?? saved)));
   }
 
   /** Steps back and returns the map it landed on, or null when there was nothing to undo. */
