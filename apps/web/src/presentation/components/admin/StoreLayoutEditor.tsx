@@ -124,6 +124,29 @@ const DISCONNECTED_COLOR = "#dc2626";
 // A department's area: light blue (the shopper's map lights it up the same way).
 const AREA_FILL = "#38bdf8";
 const AREA_STROKE = "#0284c7";
+
+// The map's layers, each shown or hidden with a checkbox - view-only, nothing about the map changes.
+type MapLayer = "image" | "departments" | "areas" | "endpoints" | "waypoints" | "edges" | "shelves" | "videos";
+const MAP_LAYERS: ReadonlyArray<readonly [MapLayer, string]> = [
+  ["image", "תמונת המפה"],
+  ["departments", "מחלקות"],
+  ["areas", "אזורי מחלקות"],
+  ["endpoints", "כניסות, קופות ויציאות"],
+  ["waypoints", "נקודות ציון"],
+  ["edges", "מסלולים"],
+  ["shelves", "מדפים משותפים"],
+  ["videos", "סרטונים"],
+];
+const ALL_LAYERS_SHOWN = Object.fromEntries(MAP_LAYERS.map(([layer]) => [layer, true])) as Record<MapLayer, boolean>;
+// Remembered in this browser for every store - it's how the admin likes to look at maps.
+const LAYERS_STORAGE_KEY = "navio.mapLayers";
+
+/** The layer a node of this type is drawn on. */
+function layerOfType(type: MapNodeType): MapLayer {
+  if (type === "department") return "departments";
+  if (type === "waypoint") return "waypoints";
+  return "endpoints";
+}
 // The dashed line joining departments marked as one shelf.
 const SHARED_SHELF_COLOR = "#7c3aed";
 // The waypoint-line tool's one spacing between points on every line (fraction of map width).
@@ -529,6 +552,48 @@ export function StoreLayoutEditor({
   const [hideDepartments, setHideDepartments] = useState(false);
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(new Set());
+  // Which layers are drawn. A hidden node can't be clicked, dragged or box-selected either.
+  const [layers, setLayers] = useState<Record<MapLayer, boolean>>(ALL_LAYERS_SHOWN);
+  const layersLoadedRef = useRef(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(LAYERS_STORAGE_KEY) ?? "null") as Partial<
+        Record<MapLayer, boolean>
+      > | null;
+      if (saved) {
+        // localStorage isn't available during SSR, so the saved layers can only load after mount.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setLayers(Object.fromEntries(MAP_LAYERS.map(([layer]) => [layer, saved[layer] !== false])) as Record<MapLayer, boolean>);
+      }
+    } catch {
+      // No storage: everything shows.
+    }
+    layersLoadedRef.current = true;
+  }, []);
+  useEffect(() => {
+    if (!layersLoadedRef.current) return;
+    try {
+      window.localStorage.setItem(LAYERS_STORAGE_KEY, JSON.stringify(layers));
+    } catch {
+      // Not remembered - fine.
+    }
+  }, [layers]);
+  const isNodeShown = (node: MapNode) => layers[layerOfType(node.type)];
+
+  function setLayerShown(layer: MapLayer, shown: boolean) {
+    setLayers((l) => ({ ...l, [layer]: shown }));
+    if (shown) return;
+    // What's hidden leaves the selection, so the arrows and the side panel don't act on it unseen.
+    if (layer === "edges") setSelectedEdgeIds(new Set());
+    const hidden = new Set(nodes.filter((n) => layerOfType(n.type) === layer).map((n) => n.id));
+    if (hidden.size > 0) setSelectedNodeIds((ids) => new Set([...ids].filter((id) => !hidden.has(id))));
+  }
+
+  /** Turns these layers back on - a tool that adds to them shouldn't add what can't be seen. */
+  function showLayers(...shown: MapLayer[]) {
+    if (shown.every((layer) => layers[layer])) return;
+    setLayers((l) => ({ ...l, ...Object.fromEntries(shown.map((layer) => [layer, true])) }));
+  }
   const marqueeStartRef = useRef<{ clientX: number; clientY: number; active: boolean } | null>(null);
   const justMarqueedRef = useRef(false);
   const [marquee, setMarquee] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
@@ -695,6 +760,7 @@ export function StoreLayoutEditor({
       position: { x: Number(formData.get("x") ?? 0), y: Number(formData.get("y") ?? 0) },
       zone: String(formData.get("zone") ?? "").trim() || undefined,
     };
+    showLayers(layerOfType(type));
     change((m) => ({ ...m, nodes: [...m.nodes, node] }));
   }
 
@@ -807,6 +873,7 @@ export function StoreLayoutEditor({
     const [minX, maxX] = [Math.min(from.x, to.x), Math.max(from.x, to.x)];
     const [minY, maxY] = [Math.min(from.y, to.y), Math.max(from.y, to.y)];
     const insideIds = nodes
+      .filter(isNodeShown)
       .filter((n) => n.position.x >= minX && n.position.x <= maxX && n.position.y >= minY && n.position.y <= maxY)
       .map((n) => n.id);
 
@@ -959,6 +1026,7 @@ export function StoreLayoutEditor({
     setPlacingNode(false);
     setPlacingVideo(false);
     setAreaCursor(null);
+    showLayers("areas");
     setAreaDraft({ nodeId, mode, points: [] });
   }
 
@@ -1077,6 +1145,7 @@ export function StoreLayoutEditor({
     if (!node) {
       let best: { node: MapNode; d: number } | null = null;
       for (const n of nodes) {
+        if (!isNodeShown(n)) continue;
         const d = Math.hypot((n.position.x - cursor.x) * mapWidth, (n.position.y - cursor.y) * mapHeight);
         if (d <= pointTolerance && (!best || d < best.d)) best = { node: n, d };
       }
@@ -1266,6 +1335,7 @@ export function StoreLayoutEditor({
     cancelAreaDrawing();
     setPlacingNode(false);
     setPlacingVideo(false);
+    showLayers("departments", "waypoints", "edges");
     const { proposals, tooFar } = proposeConnections(nodes, edges, mapWidth, mapHeight, {
       maxDistance: AUTO_CONNECT_MAX_DISTANCE * mapWidth,
       joinPointDistance: AUTO_CONNECT_JOIN_POINT * mapWidth,
@@ -1498,6 +1568,7 @@ export function StoreLayoutEditor({
                   setPlacingNode(false);
                   setPlacingVideo(false);
                   setAutoConnect(null);
+                  showLayers("waypoints", "edges");
                   setLineMode(true);
                 }}
                 aria-pressed={lineMode}
@@ -1607,6 +1678,7 @@ export function StoreLayoutEditor({
                       exitLineMode();
                       setSelectedNodeIds(new Set());
                       setSelectedEdgeIds(new Set());
+                      if (mode === "build") showLayers("waypoints", "edges");
                       setEditMode(mode);
                     }}
                     className={`rounded-md px-3 py-1 ${
@@ -1640,6 +1712,7 @@ export function StoreLayoutEditor({
                     closePopups();
                     setVideoPopup(null);
                     setPlacingNode(false);
+                    showLayers("videos");
                     setPlacingVideo((v) => !v);
                   }}
                   className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
@@ -1650,19 +1723,6 @@ export function StoreLayoutEditor({
                 </button>
               )}
               {placingVideo && <span className="text-sm text-cyan-700">לחצו על המפה במקום שצולם בסרטון</span>}
-              <button
-                type="button"
-                onClick={() => {
-                  closePopups();
-                  setHideDepartments((v) => !v);
-                }}
-                aria-pressed={hideDepartments}
-                className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
-                  hideDepartments ? "bg-cyan-600 text-white" : "border border-neutral-300 bg-white text-neutral-700"
-                }`}
-              >
-                {hideDepartments ? "הצגת מחלקות" : "הסתרת מחלקות"}
-              </button>
               <button
                 type="button"
                 onClick={() => setGrid((g) => ({ ...g, visible: !g.visible }))}
@@ -1708,6 +1768,38 @@ export function StoreLayoutEditor({
                   {grid.snap && <span className="text-xs text-neutral-500">(Alt למיקום חופשי)</span>}
                 </div>
               )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-700">
+              <span className="font-semibold text-neutral-600">שכבות:</span>
+              {MAP_LAYERS.filter(([layer]) => layer !== "image" || mapImageUrl).map(([layer, label]) => (
+                <span key={layer} className="flex items-center gap-1.5">
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={layers[layer]}
+                      onChange={(e) => setLayerShown(layer, e.target.checked)}
+                      className="accent-cyan-600"
+                    />
+                    {label}
+                  </label>
+                  {/* Departments as small dots, so their label boxes don't cover the corridors. */}
+                  {layer === "departments" && layers.departments && (
+                    <label className="flex items-center gap-1 text-xs text-neutral-500">
+                      <input
+                        type="checkbox"
+                        checked={hideDepartments}
+                        onChange={(e) => {
+                          closePopups();
+                          setHideDepartments(e.target.checked);
+                        }}
+                        className="accent-cyan-600"
+                      />
+                      כנקודות קטנות
+                    </label>
+                  )}
+                </span>
+              ))}
             </div>
 
             <p className="text-xs text-neutral-500">
@@ -1826,6 +1918,8 @@ export function StoreLayoutEditor({
                     width={mapWidth}
                     height={mapHeight}
                     preserveAspectRatio="xMidYMid slice"
+                    // Hidden, it still takes the clicks on empty map space.
+                    opacity={layers.image ? 1 : 0}
                     onClick={handleBackgroundClick}
                     data-map-background
                   />
@@ -1873,7 +1967,7 @@ export function StoreLayoutEditor({
                   </g>
                 )}
 
-                {nodes.map((node) =>
+                {layers.areas && nodes.map((node) =>
                   node.type === "department" && node.area && node.id !== activeAreaDraft?.nodeId ? (
                     <polygon
                       key={`area-${node.id}`}
@@ -1889,7 +1983,7 @@ export function StoreLayoutEditor({
                   ) : null,
                 )}
 
-                {[...sharedShelves].map(([shelfId, members]) => (
+                {layers.shelves && [...sharedShelves].map(([shelfId, members]) => (
                   <polyline
                     key={`shelf-${shelfId}`}
                     points={[...members]
@@ -1906,7 +2000,7 @@ export function StoreLayoutEditor({
                   />
                 ))}
 
-                {edges.map((edge) => {
+                {layers.edges && edges.map((edge) => {
                   const from = nodeById.get(edge.fromNodeId);
                   const to = nodeById.get(edge.toNodeId);
                   if (!from || !to) return null;
@@ -1941,7 +2035,7 @@ export function StoreLayoutEditor({
                   );
                 })}
 
-                {nodes.map((node) => {
+                {nodes.filter(isNodeShown).map((node) => {
                   const x = livePosition(node).x * mapWidth;
                   const y = livePosition(node).y * mapHeight;
                   const isHiddenDepartment = hideDepartments && node.type === "department";
@@ -1993,7 +2087,7 @@ export function StoreLayoutEditor({
                   );
                 })}
 
-                {videos.map((video) => {
+                {layers.videos && videos.map((video) => {
                   const isDragging = videoDrag?.videoId === video.id;
                   const pin = videoPositions[video.id] ?? video.position;
                   const x = (isDragging ? videoDrag!.x : pin.x) * mapWidth;
