@@ -237,16 +237,18 @@ export function buildRoute(params: BuildRouteParams): Route {
 
   const stops: RouteStop[] = optimizedOrder.map((nodeId, index) => {
     const mapNode = graph.nodes.get(nodeId)!;
-    // One shelf the map splits into departments: one destination, decided in front of it.
-    const shelfNodeIds = mapNode.shelfId
-      ? nodes.filter((n) => n.id !== nodeId && n.shelfId === mapNode.shelfId).map((n) => n.id)
-      : [];
-    const alsoAt = (itemsByNode.get(nodeId) ?? []).flatMap((itemId) => {
-      const places = (alternativePlaces?.get(itemId) ?? []).filter(
-        (p) => p.nodeId !== nodeId && graph.nodes.has(p.nodeId) && !shelfNodeIds.includes(p.nodeId),
-      );
-      return places.length > 0 ? [{ itemId, nodeIds: places.map((p) => p.nodeId), places }] : [];
-    });
+    // One shelf the map splits into departments is one destination, decided in front of it - but
+    // only for an item that stands in more than one of them; the rest of the shelf stays unlit.
+    const onShelf = (id: string) => Boolean(mapNode.shelfId) && graph.nodes.get(id)?.shelfId === mapNode.shelfId;
+    const shelfAt: NonNullable<RouteStop["shelfAt"]> = [];
+    const alsoAt: NonNullable<RouteStop["alsoAt"]> = [];
+    for (const itemId of itemsByNode.get(nodeId) ?? []) {
+      const others = (alternativePlaces?.get(itemId) ?? []).filter((p) => p.nodeId !== nodeId && graph.nodes.has(p.nodeId));
+      const beside = others.filter((p) => onShelf(p.nodeId));
+      const apart = others.filter((p) => !onShelf(p.nodeId));
+      if (beside.length > 0) shelfAt.push({ itemId, nodeIds: beside.map((p) => p.nodeId) });
+      if (apart.length > 0) alsoAt.push({ itemId, nodeIds: apart.map((p) => p.nodeId), places: apart });
+    }
     return {
       order: index + 1,
       nodeId,
@@ -258,7 +260,7 @@ export function buildRoute(params: BuildRouteParams): Route {
       // finishes at last, rather than only from the stop that's last in TSP order.
       pathToCheckout: reconstructPath(dijkstraByNode.get(nodeId)!.previous, checkout.id),
       ...(alsoAt.length > 0 ? { alsoAt } : {}),
-      ...(shelfNodeIds.length > 0 ? { shelfNodeIds } : {}),
+      ...(shelfAt.length > 0 ? { shelfAt, shelfNodeIds: [...new Set(shelfAt.flatMap((s) => s.nodeIds))] } : {}),
     };
   });
 

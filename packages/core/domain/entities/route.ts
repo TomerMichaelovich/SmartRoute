@@ -15,7 +15,11 @@ export interface RouteStop {
    * stand elsewhere), for the map to mark. `nodeIds` stays for app versions without `places`.
    */
   alsoAt?: { itemId: string; nodeIds: string[]; places?: RouteStopPlace[] }[];
-  /** The other departments the admin marked as one shelf with this stop: lit up with it, as one destination. */
+  /**
+   * Departments the admin marked as one shelf with this stop, where an item here stands too:
+   * lit up with it, as one destination. `shelfNodeIds`: all of them, for app versions without `shelfAt`.
+   */
+  shelfAt?: { itemId: string; nodeIds: string[] }[];
   shelfNodeIds?: string[];
 }
 

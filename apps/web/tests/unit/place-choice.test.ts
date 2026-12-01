@@ -3,6 +3,7 @@ import { normalizeHebrewText } from "@smartroute/core/application/classification
 import { type SharedShelves, placeCandidates, placeDecisions, placeQuestions, sharedShelves } from "@smartroute/core/application/routing/place-choice";
 import { buildRoute, choosePlaces } from "@smartroute/core/application/routing/route-service";
 import type { Product } from "@smartroute/core/domain/entities/product";
+import type { RouteStopPlace } from "@smartroute/core/domain/entities/route";
 import type { ProductListing } from "@smartroute/core/domain/entities/product-listing";
 import type { ShoppingListItem } from "@smartroute/core/domain/entities/shopping-list";
 import { STORE_ID, demoEdges, demoNodes, demoProductListings, demoProducts, demoStore } from "@/tests/fixtures/demo-store.fixture";
@@ -271,7 +272,27 @@ describe("place choice with products imported from a price file", () => {
     });
     expect(route.stops[0].nodeId).toBe("n-dairy");
     expect(route.stops[0].shelfNodeIds).toEqual(["n-produce"]);
+    expect(route.stops[0].shelfAt).toEqual([{ itemId: "1", nodeIds: ["n-produce"] }]);
     expect(route.stops[0].alsoAt).toBeUndefined();
+  });
+
+  it("leaves the rest of a marked shelf unlit for what stands in one of its departments only", () => {
+    const build = (alternativePlaces: Map<string, RouteStopPlace[]>) =>
+      buildRoute({
+        routeId: "r",
+        storeId: STORE_ID,
+        shoppingListId: "l",
+        items: [item("1", "יוגורט", bio.id)],
+        listings: [at(bio, "n-dairy"), at(goat, "n-produce")],
+        nodes: demoNodes.map((n) => (["n-dairy", "n-produce", "n-beverages"].includes(n.id) ? { ...n, shelfId: "s1" } : n)),
+        edges: demoEdges,
+        mapWidth: demoStore.mapWidth,
+        mapHeight: demoStore.mapHeight,
+        alternativePlaces,
+      }).stops[0];
+    expect(build(new Map()).shelfNodeIds).toBeUndefined();
+    // A third department of the shelf, without the item, stays out.
+    expect(build(new Map([["1", [{ nodeId: "n-produce", productId: goat.id }]]])).shelfNodeIds).toEqual(["n-produce"]);
   });
 
   describe("a kind tapped while typing the line", () => {

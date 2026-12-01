@@ -238,6 +238,7 @@ export const routeStopSchema = z.object({
       }),
     )
     .optional(),
+  shelfAt: z.array(z.object({ itemId: z.string(), nodeIds: z.array(z.string()) })).optional(),
   shelfNodeIds: z.array(z.string()).optional(),
 });
 

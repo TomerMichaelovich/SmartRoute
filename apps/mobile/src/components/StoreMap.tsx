@@ -211,7 +211,7 @@ export function StoreMap({
   const trail = footstepTrailMetrics(mapWidth, footstepScale);
   const footstepSize = trail.size;
   const footsteps = computeFootstepPlacements(routePathPoints, trail.stepDistance, trail.footOffset);
-  // The rest of the stop's shelf, when the admin marked it as one: lit up with it, as one destination.
+  // The rest of the stop's shelf, where what's needed here stands too: lit up with it, as one destination.
   const shelfNodes = (currentStop?.shelfNodeIds ?? []).flatMap((id) => nodeById.get(id) ?? []);
   // A label goes in the middle of its area, and only where it can be read: next to the stop's own
   // marker or another label it's left out, and the dashed area says enough.

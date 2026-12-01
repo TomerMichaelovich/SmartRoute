@@ -131,14 +131,16 @@ export default function RouteScreen() {
     return stopViews.find(({ items }) => items.some((item) => item.id === lastCheckedItemId))?.stop;
   }, [stopViews, checkedItemIds]);
   // On the map a stop is named after the first item still needed there ("שימורי תירס"
-  // rather than "שימורים"), moving on to the next item as they're ticked off.
+  // rather than "שימורים"), moving on to the next item as they're ticked off. The rest of its
+  // shelf is lit only while something standing there too is still needed.
   const mapStops = useMemo(() => {
     if (state.status !== "ready") return [];
     const itemsByOrder = new Map(stopViews.map(({ stop, items }) => [stop.order, items]));
     return state.data.route.stops.map((stop) => {
       const items = itemsByOrder.get(stop.order) ?? [];
       const firstNeeded = items.find((item) => !checkedItemIds.has(item.id)) ?? items[0];
-      return firstNeeded ? { ...stop, label: firstNeeded.displayName } : stop;
+      const shelfNodeIds = (stop.shelfAt ?? []).flatMap((s) => (checkedItemIds.has(s.itemId) ? [] : s.nodeIds));
+      return { ...stop, shelfNodeIds: [...new Set(shelfNodeIds)], ...(firstNeeded ? { label: firstNeeded.displayName } : {}) };
     });
   }, [state, stopViews, checkedItemIds]);
   // Where else what's still needed at the next stop can be found: one row per item and place.
