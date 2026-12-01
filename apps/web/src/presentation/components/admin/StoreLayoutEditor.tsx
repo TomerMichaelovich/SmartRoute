@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import type { MapEdge } from "@smartroute/core/domain/entities/map-edge";
 import type { MapNode, MapNodeType } from "@smartroute/core/domain/entities/map-node";
 import type { Product } from "@smartroute/core/domain/entities/product";
@@ -80,6 +80,9 @@ interface StoreLayoutEditorProps {
   canEditProducts: boolean;
   /** Writes everything drafted in the editor, in one transaction. */
   saveMapChanges: (changes: MapChanges) => Promise<void>;
+  /** Departments the admin checked off as mapped - admin bookkeeping, never part of the map the app gets. */
+  mappedNodeIds: string[];
+  setDepartmentsMapped: (nodeIds: string[], mapped: boolean) => Promise<void>;
   /** Nodes products or promotions are placed on: the waypoint reset leaves these. */
   referencedNodeIds: string[];
   addProductToNode: (storeId: string, nodeId: string, formData: FormData) => Promise<void>;
@@ -124,13 +127,18 @@ const DISCONNECTED_COLOR = "#dc2626";
 // A department's area: light blue (the shopper's map lights it up the same way).
 const AREA_FILL = "#38bdf8";
 const AREA_STROKE = "#0284c7";
+// A department checked off as mapped: its area and its check mark.
+const MAPPED_FILL = "#22c55e";
+const MAPPED_STROKE = "#15803d";
+const MAPPED_BADGE_RADIUS = 11;
 
 // The map's layers, each shown or hidden with a checkbox - view-only, nothing about the map changes.
-type MapLayer = "image" | "departments" | "areas" | "endpoints" | "waypoints" | "edges" | "shelves" | "videos";
+type MapLayer = "image" | "departments" | "areas" | "mapped" | "endpoints" | "waypoints" | "edges" | "shelves" | "videos";
 const MAP_LAYERS: ReadonlyArray<readonly [MapLayer, string]> = [
   ["image", "תמונת המפה"],
   ["departments", "מחלקות"],
   ["areas", "אזורי מחלקות"],
+  ["mapped", "סימוני ✓ מופה"],
   ["endpoints", "כניסות, קופות ויציאות"],
   ["waypoints", "נקודות ציון"],
   ["edges", "מסלולים"],
@@ -219,6 +227,23 @@ const AREA_STAMP_DEFAULT_SIZE = { width: 0.06, height: 0.04 };
 // Rough Heebo width per Hebrew letter, to size the label's box without measuring.
 const LABEL_CHAR_WIDTH_EM = 0.6;
 
+/** The check mark of a department checked off as mapped. */
+function MappedBadge({ x, y, radius: r = MAPPED_BADGE_RADIUS }: { x: number; y: number; radius?: number }) {
+  return (
+    <g pointerEvents="none">
+      <circle cx={x} cy={y} r={r} fill={MAPPED_STROKE} stroke="#ffffff" strokeWidth={2} />
+      <path
+        d={`M${x - r * 0.45} ${y + r * 0.02} L${x - r * 0.1} ${y + r * 0.38} L${x + r * 0.48} ${y - r * 0.36}`}
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth={r * 0.26}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+}
+
 /**
  * A named node (department/entrance/checkout) as its name on a white box - the
  * same look the app's route map uses - centered on the node's position, with a
@@ -231,6 +256,7 @@ function NodeLabel({
   color,
   selected,
   disconnected,
+  mapped = false,
   fontSize = LABEL_FONT_SIZE,
   mapWidth,
 }: {
@@ -240,6 +266,8 @@ function NodeLabel({
   color: string;
   selected: boolean;
   disconnected: boolean;
+  /** Shows the "mapped" check mark on the box's corner. */
+  mapped?: boolean;
   /** Defaults to the editor's own label size; entrance/exit/checkout pass the app's. */
   fontSize?: number;
   /** When given, the box is kept inside the map like the app does. */
@@ -280,6 +308,7 @@ function NodeLabel({
           {line}
         </text>
       ))}
+      {mapped && <MappedBadge x={cx + width / 2} y={top} />}
     </>
   );
 }
@@ -314,6 +343,8 @@ export function StoreLayoutEditor({
   hasPriceBranch,
   canEditProducts,
   saveMapChanges,
+  mappedNodeIds,
+  setDepartmentsMapped,
   referencedNodeIds,
   addProductToNode,
   removeProductFromNode,
@@ -341,6 +372,21 @@ export function StoreLayoutEditor({
   );
   const { map, isDirty, canUndo, saving, saveError, change, undo, save } = useMapDraft(savedMap);
   const { nodes, edges, videoPositions } = map;
+  // "Mapped" check marks are written right away, not drafted: customers never see them.
+  const [mappedIds, setMappedOptimistic] = useOptimistic(
+    mappedNodeIds,
+    (current, { nodeIds, mapped }: { nodeIds: string[]; mapped: boolean }) => {
+      const next = new Set(current);
+      for (const id of nodeIds) {
+        if (mapped) next.add(id);
+        else next.delete(id);
+      }
+      return [...next];
+    },
+  );
+  const mappedSet = useMemo(() => new Set(mappedIds), [mappedIds]);
+  const [, startMarking] = useTransition();
+  const [markError, setMarkError] = useState(false);
   // Waypoint-line tool: click a start and an end (on empty map or on a node, which the line then
   // joins); points go between them at one uniform spacing. A click on a point of a drawn line
   // stretches the next one from there. All the lines are created together, along straight lines.
@@ -579,6 +625,7 @@ export function StoreLayoutEditor({
     }
   }, [layers]);
   const isNodeShown = (node: MapNode) => layers[layerOfType(node.type)];
+  const showsMapped = (node: MapNode) => layers.mapped && node.type === "department" && mappedSet.has(node.id);
 
   function setLayerShown(layer: MapLayer, shown: boolean) {
     setLayers((l) => ({ ...l, [layer]: shown }));
@@ -779,6 +826,21 @@ export function StoreLayoutEditor({
   function takeOffShelf(nodeIds: Iterable<string>) {
     const leaving = new Set(nodeIds);
     change((m) => leaveShelf(m, leaving));
+  }
+
+  function markMapped(nodeIds: string[], mapped: boolean) {
+    if (nodeIds.length === 0) return;
+    if (mapped) showLayers("mapped");
+    setMarkError(false);
+    startMarking(async () => {
+      setMappedOptimistic({ nodeIds, mapped });
+      try {
+        await setDepartmentsMapped(nodeIds, mapped);
+      } catch (error) {
+        console.error(error);
+        setMarkError(true);
+      }
+    });
   }
 
   function deleteFromMap(nodeIds: Iterable<string>, edgeIds: Iterable<string>) {
@@ -1439,6 +1501,29 @@ export function StoreLayoutEditor({
       ? (edges.find((e) => e.id === Array.from(selectedEdgeIds)[0]) ?? null)
       : null;
 
+  const departmentCount = nodes.filter((n) => n.type === "department").length;
+  const mappedCount = nodes.filter((n) => n.type === "department" && mappedSet.has(n.id)).length;
+  // The selected departments that can be checked off: only ones the database already has.
+  const savedNodeIds = new Set(savedNodes.map((n) => n.id));
+  const markableIds = nodes
+    .filter((n) => n.type === "department" && selectedNodeIds.has(n.id) && savedNodeIds.has(n.id))
+    .map((n) => n.id);
+  const allMarkableMapped = markableIds.length > 0 && markableIds.every((id) => mappedSet.has(id));
+
+  // M checks the selected departments off as mapped, or clears their check when all have it.
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.code !== "KeyM" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (areaDraft || lineMode || autoConnect || markableIds.length === 0) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      e.preventDefault();
+      markMapped(markableIds, !allMarkableMapped);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
   // The area stamp's keys, by the physical key so they work on a Hebrew layout too: S stamps an area
   // for the selected department, R turns the stamp while placing it.
   useEffect(() => {
@@ -1513,7 +1598,6 @@ export function StoreLayoutEditor({
         .sort((a, b) => a.name.localeCompare(b.name, "he"))
     : [];
   // Products can only be placed on a node the database already has.
-  const savedNodeIds = new Set(savedNodes.map((n) => n.id));
   const isUnsavedNode = singleSelectedNode !== null && !savedNodeIds.has(singleSelectedNode.id);
   const departmentNodes = nodes
     .filter((n) => n.type === "department" && savedNodeIds.has(n.id))
@@ -1800,11 +1884,19 @@ export function StoreLayoutEditor({
                   )}
                 </span>
               ))}
+              {departmentCount > 0 && (
+                <span className="ms-auto font-semibold text-green-800">
+                  ✓ מופו {mappedCount} מתוך {departmentCount} מחלקות
+                </span>
+              )}
             </div>
+            {markError && (
+              <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700">סימון ה-✓ לא נשמר - נסו שוב.</p>
+            )}
 
             <p className="text-xs text-neutral-500">
               {editMode === "move"
-                ? "גררו צומת כדי להזיז אותו (מחלקה זזה עם האזור שלה; גרירת צומת מתוך בחירה מרובה מזיזה את כולם) · החצים במקלדת מזיזים את הצמתים שנבחרו (Shift - צעד גדול) · לחצו על צומת כדי לבחור אותו (מחלקה: שיוך מוצרים) · גררו על שטח ריק כדי לסמן כמה צמתים · Ctrl+לחיצה לבחירה מרובה · Esc לביטול בחירה"
+                ? "גררו צומת כדי להזיז אותו (מחלקה זזה עם האזור שלה; גרירת צומת מתוך בחירה מרובה מזיזה את כולם) · החצים במקלדת מזיזים את הצמתים שנבחרו (Shift - צעד גדול) · לחצו על צומת כדי לבחור אותו (מחלקה: שיוך מוצרים) · גררו על שטח ריק כדי לסמן כמה צמתים · Ctrl+לחיצה לבחירה מרובה · M מסמן את המחלקות שנבחרו כ-✓ מופה (לאדמין בלבד) · Esc לביטול בחירה"
                 : "לחצו על המפה להוספת נקודת ציון · כשצומת נבחר, לחיצה על המפה מוסיפה נקודה ומחברת אליה (לחיצות ברצף = מסדרון) · לחצו על צומת ואז על צומת נוסף כדי לחבר ביניהם · \"הוספת מחלקה\" ואז לחיצה על המפה מוסיפה מחלקה/כניסה/קופה · Esc לביטול בחירה"}
             </p>
 
@@ -1972,9 +2064,9 @@ export function StoreLayoutEditor({
                     <polygon
                       key={`area-${node.id}`}
                       points={toSvgPoints(liveArea(node)!)}
-                      fill={AREA_FILL}
-                      fillOpacity={selectedNodeIds.has(node.id) ? 0.4 : 0.15}
-                      stroke={AREA_STROKE}
+                      fill={showsMapped(node) ? MAPPED_FILL : AREA_FILL}
+                      fillOpacity={(selectedNodeIds.has(node.id) ? 0.4 : 0.15) + (showsMapped(node) ? 0.15 : 0)}
+                      stroke={showsMapped(node) ? MAPPED_STROKE : AREA_STROKE}
                       strokeOpacity={selectedNodeIds.has(node.id) ? 1 : 0.5}
                       strokeWidth={2}
                       vectorEffect="non-scaling-stroke"
@@ -2068,6 +2160,7 @@ export function StoreLayoutEditor({
                             r={disconnectedNodeIds.has(node.id) ? radius + 2 : radius}
                             fill={disconnectedNodeIds.has(node.id) ? DISCONNECTED_COLOR : NODE_COLORS[node.type]}
                           />
+                          {showsMapped(node) && <MappedBadge x={x + 8} y={y - 8} radius={7} />}
                         </>
                       ) : (
                         <NodeLabel
@@ -2077,6 +2170,7 @@ export function StoreLayoutEditor({
                           color={NODE_COLORS[node.type]}
                           selected={isSelected}
                           disconnected={disconnectedNodeIds.has(node.id)}
+                          mapped={showsMapped(node)}
                           // Entrance, exit and checkout at the size the shopper's app shows them.
                           {...(node.type === "entrance" || node.type === "exit" || node.type === "checkout"
                             ? { fontSize: MINOR_LABEL_FONT_FRACTION * mapWidth, mapWidth }
@@ -2609,6 +2703,23 @@ export function StoreLayoutEditor({
                 )}
               </div>
 
+              {!isUnsavedNode && (
+                <label className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={allMarkableMapped}
+                    onChange={(e) => {
+                      markMapped(markableIds, e.target.checked);
+                      // So the keyboard goes on working on the map: M again, the arrows.
+                      e.target.blur();
+                    }}
+                    className="size-4 accent-green-700"
+                  />
+                  <span className="font-semibold text-green-900">✓ מופה</span>
+                  <span className="text-green-800">סימון לאדמין בלבד, נשמר מיד (קיצור: M)</span>
+                </label>
+              )}
+
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 p-2 text-sm">
                 <span className="font-semibold text-violet-900">אותו מדף:</span>
                 {shelfMates.length > 0 ? (
@@ -2795,6 +2906,22 @@ export function StoreLayoutEditor({
                     </button>
                   ))}
                 </div>
+              )}
+              {markableIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => markMapped(markableIds, !allMarkableMapped)}
+                  title="סימון לאדמין בלבד, נשמר מיד (קיצור: M)"
+                  className={`rounded-lg border border-green-700 px-3 py-1 text-sm font-semibold ${
+                    allMarkableMapped ? "bg-white text-green-800" : "bg-green-700 text-white hover:bg-green-800"
+                  }`}
+                >
+                  {allMarkableMapped
+                    ? "ביטול ✓ מופה"
+                    : markableIds.length === 1
+                      ? "✓ סימון המחלקה כמופה"
+                      : `✓ סימון ${markableIds.length} מחלקות כמופו`}
+                </button>
               )}
               {selectedDepartments.length >= 2 &&
                 (selectedAreOneShelf ? (

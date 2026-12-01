@@ -6,6 +6,7 @@ import { findShelfGroup } from "@smartroute/core/domain/value-objects/shelf-grou
 import {
   catalogAdminRepository,
   edgeRepository,
+  mapMarkRepository,
   mapVideoRepository,
   nodeRepository,
   priceRepository,
@@ -29,6 +30,7 @@ import {
   removeProductsFromNode,
   removeShelfGroupFromNode,
   saveMapChanges,
+  setDepartmentsMapped,
   setStorePriceBranch,
   updateStore,
   unmarkProductsNotSold,
@@ -61,7 +63,7 @@ export default async function AdminStoreDetailPage({
 
   // Imported products (whole price files) are too many to send with the page: the editor
   // gets the hand-made ones, a per-shelf-group summary, and searches on demand.
-  const [nodes, edges, products, allListings, storeGroups, hasPriceBranch, excludedProducts, priceBranches, allStores, splitAliases, videos, promotions] = await Promise.all([
+  const [nodes, edges, products, allListings, storeGroups, hasPriceBranch, excludedProducts, priceBranches, allStores, splitAliases, videos, promotions, mappedNodeIds] = await Promise.all([
     nodeRepository.findByStore(storeId),
     edgeRepository.findByStore(storeId),
     catalogAdminRepository.listedHandMadeProducts(storeId),
@@ -74,6 +76,7 @@ export default async function AdminStoreDetailPage({
     catalogAdminRepository.splitAliases(storeId),
     mapVideoRepository.findByStore(storeId),
     promotionRepository.findAll(),
+    mapMarkRepository.findMarkedNodeIds(storeId),
   ]);
   const priceCityNames = new Map<number, string>();
   for (const b of priceBranches) {
@@ -163,6 +166,8 @@ export default async function AdminStoreDetailPage({
         hasPriceBranch={hasPriceBranch}
         canEditProducts={hasSection(principal, "products")}
         saveMapChanges={saveMapChanges.bind(null, storeId)}
+        mappedNodeIds={mappedNodeIds}
+        setDepartmentsMapped={setDepartmentsMapped.bind(null, storeId)}
         referencedNodeIds={[...new Set([...allListings.map((l) => l.nodeId), ...promotions.map((p) => p.attachedNodeId)])]}
         addProductToNode={addProductToNode}
         removeProductFromNode={removeProductFromNode}

@@ -13,6 +13,7 @@ import {
   adminUserRepository,
   catalogAdminRepository,
   edgeRepository,
+  mapMarkRepository,
   mapVideoRepository,
   nodeRepository,
   priceRepository,
@@ -147,6 +148,7 @@ export async function deleteStore(storeId: string): Promise<void> {
     await del(store.mapImageUrl).catch(() => {});
   }
 
+  await mapMarkRepository.deleteByStore(storeId);
   await walkableMapRepository.deleteMask(storeId);
   await priceRepository.setStoreBranch(storeId, null);
   await adminUserRepository.removeStoreFromAll(storeId);
@@ -216,6 +218,23 @@ export async function deleteNode(storeId: string, nodeId: string): Promise<void>
     ...listings.filter((l) => l.nodeId === nodeId).map((l) => productListingRepository.delete(l.id)),
   ]);
   await nodeRepository.delete(nodeId);
+  await mapMarkRepository.unmark(storeId, [nodeId]);
+  revalidatePath(`/admin/stores/${storeId}`);
+}
+
+/**
+ * Checks departments off as mapped, or clears their check. Admin bookkeeping only, so it's written
+ * right away instead of waiting in the editor's draft: nothing the customers see changes.
+ */
+export async function setDepartmentsMapped(storeId: string, nodeIds: string[], mapped: boolean): Promise<void> {
+  await requireAdmin({ mapStore: storeId });
+  if (!Array.isArray(nodeIds)) throw new Error("Invalid departments");
+  const asked = new Set(nodeIds.map(String));
+  const departments = (await nodeRepository.findByStore(storeId))
+    .filter((n) => n.type === "department" && asked.has(n.id))
+    .map((n) => n.id);
+  if (mapped) await mapMarkRepository.mark(storeId, departments);
+  else await mapMarkRepository.unmark(storeId, departments);
   revalidatePath(`/admin/stores/${storeId}`);
 }
 
@@ -520,5 +539,6 @@ export async function saveMapChanges(storeId: string, changes: MapChanges): Prom
       .filter((v) => videoIds.has(String(v?.id)))
       .map((v) => ({ id: String(v.id), position: cleanPoint(v.position) })),
   });
+  await mapMarkRepository.unmark(storeId, [...deletedNodes]);
   revalidatePath(`/admin/stores/${storeId}`);
 }

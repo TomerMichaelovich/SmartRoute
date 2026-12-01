@@ -202,6 +202,20 @@ export const storeMapVideos = pgTable(
   (table) => [index("store_map_videos_store_id_idx").on(table.storeId)],
 );
 
+/**
+ * Departments the admin checked off as mapped, in the map editor. Admin-only bookkeeping: kept
+ * apart from map_nodes so it never reaches route building or the app.
+ */
+export const mapNodeMarks = pgTable(
+  "map_node_marks",
+  {
+    nodeId: text("node_id").primaryKey(),
+    storeId: text("store_id").notNull(),
+    markedAt: timestamp("marked_at", { mode: "string" }).notNull(),
+  },
+  (table) => [index("map_node_marks_store_id_idx").on(table.storeId)],
+);
+
 export const mapNodes = pgTable(
   "map_nodes",
   {
