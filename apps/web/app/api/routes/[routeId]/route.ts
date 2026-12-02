@@ -63,10 +63,20 @@ export async function GET(_request: Request, { params }: { params: Promise<{ rou
   const stopViews = route.stops.map((stop) => ({ stop, items: stop.itemIds.map((id) => itemView(id, stop.nodeId)) }));
   // The list items left out of the route (not identified, or not carried by this store), so
   // the shopper can see which ones - route.unresolvedItemIds alone only gives their count.
-  // Items removed from the list since the route was planned are dropped.
+  // Items removed from the list since the route was planned are dropped. Each carries its
+  // department (as the list-mode screen groups them) - absent when nothing says which.
   const unresolvedItems = route.unresolvedItemIds
     .filter((itemId) => itemById.has(itemId))
-    .map((itemId) => ({ id: itemId, displayName: itemView(itemId).displayName }));
+    .map((itemId) => {
+      const view: { displayName: string; chosen?: string; imageUrl?: string } = itemView(itemId);
+      const { displayName, chosen, imageUrl } = view;
+      const item = itemById.get(itemId);
+      const product = item?.classification?.matchedProductId
+        ? productById.get(item.classification.matchedProductId)
+        : undefined;
+      const department = product?.department || item?.classification?.department || undefined;
+      return { id: itemId, displayName, ...(chosen ? { chosen } : {}), imageUrl, ...(department ? { department } : {}) };
+    });
 
   const mapImageUrl = store.mapImageUrl
     ? `${store.mapImageUrl}?v=${encodeURIComponent(store.updatedAt)}`

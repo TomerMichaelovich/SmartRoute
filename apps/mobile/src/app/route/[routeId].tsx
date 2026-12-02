@@ -8,6 +8,7 @@ import { he } from "@smartroute/core/i18n/he";
 import { apiFetch, resolveAssetUrl } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { Checklist, type ChecklistStopView } from "@/components/Checklist";
+import { ChecklistItem } from "@/components/ChecklistItem";
 import { ProgressBar } from "@/components/ProgressBar";
 import { SharedListUpdateModal } from "@/components/SharedListUpdateModal";
 import { MapExpandButton, StoreMap } from "@/components/StoreMap";
@@ -25,8 +26,8 @@ interface RoutePayload {
   nodes: MapNode[];
   mapImageUrl: string;
   stopViews: ChecklistStopView[];
-  /** The items left out of the route, by name. Absent from older servers. */
-  unresolvedItems?: { id: string; displayName: string }[];
+  /** The items left out of the route (department absent when unknown). Absent from older servers. */
+  unresolvedItems?: { id: string; displayName: string; chosen?: string; imageUrl?: string; department?: string }[];
 }
 
 // Enough to choose from without pushing the checklist off the screen.
@@ -57,7 +58,6 @@ export default function RouteScreen() {
   // items on the server, which the shared-list watcher must not report as someone's removal.
   const [finished, setFinished] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
-  const [showUnresolved, setShowUnresolved] = useState(false);
   // The "take me there" being re-planned ("itemId:nodeId").
   const [movingTo, setMovingTo] = useState<string | null>(null);
 
@@ -103,10 +103,34 @@ export default function RouteScreen() {
     !finished,
   );
 
-  const totalItems = useMemo(() => stopViews.reduce((sum, s) => sum + s.items.length, 0), [stopViews]);
+  const unresolvedItems = useMemo(
+    () => (state.status === "ready" ? (state.data.unresolvedItems ?? []) : []),
+    [state],
+  );
+  // The items the map couldn't place, grouped by department like the list-mode screen:
+  // alphabetical, with the catch-all group last.
+  const unresolvedGroups = useMemo(() => {
+    const byDepartment = new Map<string, typeof unresolvedItems>();
+    for (const item of unresolvedItems) {
+      const department = item.department || he.listMode.otherDepartment;
+      byDepartment.set(department, [...(byDepartment.get(department) ?? []), item]);
+    }
+    return [...byDepartment].sort(([a], [b]) => {
+      if (a === he.listMode.otherDepartment) return 1;
+      if (b === he.listMode.otherDepartment) return -1;
+      return a.localeCompare(b, "he");
+    });
+  }, [unresolvedItems]);
+
+  // The items off the map still count: they're on the list, to tick off wherever they turn up.
+  const allItemIds = useMemo(
+    () => [...stopViews.flatMap((s) => s.items.map((item) => item.id)), ...unresolvedItems.map((item) => item.id)],
+    [stopViews, unresolvedItems],
+  );
+  const totalItems = allItemIds.length;
   const checkedCount = useMemo(
-    () => stopViews.reduce((sum, s) => sum + s.items.filter((item) => checkedItemIds.has(item.id)).length, 0),
-    [stopViews, checkedItemIds],
+    () => allItemIds.filter((id) => checkedItemIds.has(id)).length,
+    [allItemIds, checkedItemIds],
   );
   const progress = totalItems === 0 ? 1 : checkedCount / totalItems;
   const allDone = totalItems > 0 && checkedCount === totalItems;
@@ -286,7 +310,7 @@ export default function RouteScreen() {
     );
   }
 
-  const { route, store, nodes, mapImageUrl, unresolvedItems = [] } = state.data;
+  const { route, store, nodes, mapImageUrl } = state.data;
 
   // Full-screen map: just the store name, progress and the map - the expand
   // button beside the store name brings the list back.
@@ -358,29 +382,29 @@ export default function RouteScreen() {
           onNotFoundItem={toggleNotFound}
         />
 
-        {route.unresolvedItemIds.length > 0 && (
+        {unresolvedGroups.length > 0 && (
           <View style={styles.unresolved}>
-            <View style={styles.unresolvedRow}>
-              <Text style={styles.unresolvedNotice}>{he.route.unresolvedNotice(route.unresolvedItemIds.length)}</Text>
-              {unresolvedItems.length > 0 && (
-                <Pressable
-                  onPress={() => setShowUnresolved((v) => !v)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: showUnresolved }}
-                >
-                  <Text style={styles.unresolvedToggle}>
-                    {showUnresolved ? he.route.hideUnresolved : he.route.showUnresolved} {showUnresolved ? "▴" : "▾"}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-            {showUnresolved &&
-              unresolvedItems.map((item) => (
-                <Text key={item.id} style={styles.unresolvedItem}>
-                  • {item.displayName}
-                </Text>
-              ))}
+            <Text style={styles.unresolvedTitle}>{he.route.unresolvedTitle}</Text>
+            {unresolvedGroups.map(([department, items]) => (
+              <View key={department} style={styles.unresolvedGroup}>
+                <Text style={styles.unresolvedDepartment}>{department}</Text>
+                <View style={styles.unresolvedCard}>
+                  {items.map((item) => (
+                    <ChecklistItem
+                      key={item.id}
+                      id={item.id}
+                      displayName={item.displayName}
+                      subtitle={item.chosen}
+                      imageUrl={item.imageUrl}
+                      checked={checkedItemIds.has(item.id)}
+                      notFound={notFoundItemIds.has(item.id)}
+                      onToggle={toggleItem}
+                      onNotFound={toggleNotFound}
+                    />
+                  ))}
+                </View>
+              </View>
+            ))}
           </View>
         )}
 
@@ -484,27 +508,31 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   unresolved: {
-    gap: 4,
-  },
-  unresolvedRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
     gap: 10,
   },
-  unresolvedNotice: {
-    fontSize: 14,
-    fontFamily: FONTS.regular,
-    color: "#b45309",
+  unresolvedTitle: {
+    fontSize: 15,
+    fontFamily: FONTS.semiBold,
+    color: COLORS.neutral900,
+    paddingHorizontal: 4,
   },
-  unresolvedToggle: {
-    fontSize: 14,
-    fontFamily: FONTS.medium,
-    color: COLORS.cyan700,
+  unresolvedGroup: {
+    gap: 6,
   },
-  unresolvedItem: {
-    fontSize: 14,
-    fontFamily: FONTS.regular,
-    color: COLORS.neutral700,
+  unresolvedDepartment: {
+    fontSize: 13,
+    fontFamily: FONTS.semiBold,
+    color: COLORS.neutral500,
+    paddingHorizontal: 4,
+  },
+  unresolvedCard: {
+    borderRadius: 14,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 12,
+    paddingVertical: 2,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
   },
 });

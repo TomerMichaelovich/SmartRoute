@@ -534,8 +534,8 @@ export const he = {
         ? "פריט אחד לא נכלל במסלול"
         : `${n} פריטים לא נכללו במסלול`;
     },
-    showUnresolved: "אילו?",
-    hideUnresolved: "הסתרה",
+    // Under the route's checklist: the list items it couldn't place, by department.
+    unresolvedTitle: "פריטים שלא נמצאו במפת הסניף",
     // On the map: another area that carries what the shopper is heading to.
     alsoHere: "גם כאן",
     // The same area, named by what sets it apart from the stop ("שישיות כאן").
