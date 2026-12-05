@@ -34,5 +34,8 @@ export function androidIntentUrl(path: string): string {
   return `intent://${path.replace(/^\//, "")}#Intent;scheme=${APP_SCHEME};package=${ANDROID_PACKAGE}${fallback};end`;
 }
 
-/** Business contact for the landing page's retailer CTA; the CTA is hidden until it's set. */
-export const CONTACT_EMAIL = process.env.NAVIO_CONTACT_EMAIL || null;
+/**
+ * Contact address for the retailer CTA (hidden until it's set) and the legal
+ * pages. Lowercased, so however it was typed into Vercel it reads naturally.
+ */
+export const CONTACT_EMAIL = process.env.NAVIO_CONTACT_EMAIL?.trim().toLowerCase() || null;

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CONTACT_EMAIL } from "@/src/presentation/app-links";
 import { SiteFooter, SiteHeader } from "./SiteChrome";
 import { CONTACT_FALLBACK, LEGAL_UPDATED_AT, type LegalDocument } from "./legal-content";
@@ -11,6 +12,21 @@ export const LEGAL_LINKS = [
 /** The contact line the legal texts quote: the site's contact email, once set. */
 export function legalContact(): string {
   return CONTACT_EMAIL ?? CONTACT_FALLBACK;
+}
+
+/** Turns the contact email inside a legal sentence into a mailto link. */
+function withEmailLink(text: string): ReactNode {
+  if (!CONTACT_EMAIL || !text.includes(CONTACT_EMAIL)) return text;
+  return text.split(CONTACT_EMAIL).flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <a key={i} href={`mailto:${CONTACT_EMAIL}`} dir="ltr" className="font-medium text-cyan-700 underline hover:text-navy-900">
+            {CONTACT_EMAIL}
+          </a>,
+          part,
+        ],
+  );
 }
 
 /** One legal text (/terms, /privacy, /delete-account) in the public site's chrome. */
@@ -28,13 +44,13 @@ export function LegalPage({ doc }: { doc: LegalDocument }) {
             {section.bullets && (
               <ul className="mt-3 list-disc space-y-2 ps-6 leading-relaxed text-neutral-700">
                 {section.bullets.map((b) => (
-                  <li key={b}>{b}</li>
+                  <li key={b}>{withEmailLink(b)}</li>
                 ))}
               </ul>
             )}
             {section.paragraphs?.map((p) => (
               <p key={p} className="mt-3 leading-relaxed text-neutral-700">
-                {p}
+                {withEmailLink(p)}
               </p>
             ))}
           </section>
