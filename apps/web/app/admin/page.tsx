@@ -2,7 +2,10 @@ import Link from "next/link";
 import { hasSection, type AdminSection } from "@smartroute/core/domain/entities/admin-user";
 import { productRepository, promotionRepository, storeRepository } from "@/src/infrastructure/container";
 import { requireAdminPage } from "@/src/presentation/auth/admin";
+import { LEGAL_LINKS } from "@/src/presentation/components/landing/LegalPage";
 import { StatTile } from "@/src/presentation/components/summary/StatTile";
+
+const SITE_URL = "https://navio.co.il";
 
 const LINKS: { href: string; label: string; section: AdminSection }[] = [
   { href: "/admin/stores", label: "ניהול סניפים", section: "stores" },
@@ -75,6 +78,20 @@ export default async function AdminDashboardPage() {
       {links.length === 0 && mappedStores.length === 0 && (
         <p className="text-neutral-500">עדיין לא הוגדרו לך הרשאות. פנו למנהל המערכת.</p>
       )}
+
+      {/* Public pages - handy to open, and their addresses go into the app-store forms. */}
+      <section className="flex flex-col gap-2">
+        <h2 className="text-base font-semibold text-neutral-900">עמודים משפטיים</h2>
+        {LEGAL_LINKS.map((l) => (
+          <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className={linkClass}>
+            {l.label}
+            <div className="text-right text-sm font-normal text-neutral-500" dir="ltr">
+              {SITE_URL}
+              {l.href}
+            </div>
+          </a>
+        ))}
+      </section>
     </div>
   );
 }
