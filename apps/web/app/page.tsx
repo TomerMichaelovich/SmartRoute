@@ -14,6 +14,7 @@ import {
 } from "@/src/presentation/components/landing/SiteChrome";
 import { landingContent as c } from "@/src/presentation/components/landing/content";
 import { Icon } from "@/src/presentation/components/landing/icons";
+import { LEGAL_LINKS } from "@/src/presentation/components/landing/LegalPage";
 import storeAerial from "@/public/images/store-aerial.jpg";
 
 const DESCRIPTION =
@@ -53,7 +54,7 @@ export default function LandingPage() {
         </ClosingCta>
       </main>
       <SiteFooter
-        links={[...c.nav, { href: "/business", label: c.footer.business }]}
+        links={[...c.nav, { href: "/business", label: c.footer.business }, ...LEGAL_LINKS.slice(0, 2)]}
         rights={c.footer.rights}
       />
     </div>

@@ -28,6 +28,9 @@ export const users = pgTable(
     // have never set a password.
     passwordHash: text("password_hash"),
     displayName: text("display_name").notNull(),
+    // When the user agreed to the terms of use and privacy policy (/terms,
+    // /privacy) at sign-up. Null for accounts created before consent was asked.
+    termsAcceptedAt: timestamp("terms_accepted_at", { mode: "string" }),
     createdAt: timestamp("created_at", { mode: "string" }).notNull().defaultNow(),
   },
   (table) => [uniqueIndex("users_email_idx").on(table.email)],

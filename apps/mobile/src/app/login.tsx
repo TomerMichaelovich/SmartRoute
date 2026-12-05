@@ -6,6 +6,7 @@ import { he } from "@smartroute/core/i18n/he";
 import { AuthField } from "@/components/AuthField";
 import { Button } from "@/components/Button";
 import { GoogleButton } from "@/components/GoogleButton";
+import { GoogleTermsNotice } from "@/components/TermsConsent";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { useAuth, type AuthFieldErrors } from "@/lib/auth-context";
@@ -62,6 +63,7 @@ export default function LoginScreen() {
         {googleAvailable && (
           <>
             <GoogleButton onPress={handleGoogle} disabled={pending} />
+            <GoogleTermsNotice />
             <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
               <Text style={styles.dividerText}>{he.auth.google.or}</Text>

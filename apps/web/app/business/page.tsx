@@ -14,6 +14,7 @@ import {
   SiteHeader,
 } from "@/src/presentation/components/landing/SiteChrome";
 import { businessContent as c } from "@/src/presentation/components/landing/content";
+import { LEGAL_LINKS } from "@/src/presentation/components/landing/LegalPage";
 import { Icon } from "@/src/presentation/components/landing/icons";
 
 const DESCRIPTION =
@@ -62,6 +63,7 @@ export default function BusinessPage() {
           ...c.nav,
           { href: "/", label: c.footer.shoppers },
           ...(CONTACT_EMAIL ? [{ href: `mailto:${CONTACT_EMAIL}`, label: CONTACT_EMAIL }] : []),
+          ...LEGAL_LINKS.slice(0, 2),
           { href: "/admin/login", label: c.footer.adminLogin },
         ]}
         rights={c.footer.rights}

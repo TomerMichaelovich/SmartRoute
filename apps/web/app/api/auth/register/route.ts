@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { userRepository } from "@/src/infrastructure/container";
 import { hashPassword } from "@/src/infrastructure/auth/password";
 import { createSession } from "@/src/infrastructure/auth/session";
-import { registerSchema } from "@/src/presentation/auth/validation";
+import { acceptedTermsSchema, registerSchema } from "@/src/presentation/auth/validation";
 import { he } from "@smartroute/core/i18n/he";
 
 /**
@@ -15,11 +15,19 @@ import { he } from "@smartroute/core/i18n/he";
  */
 export async function POST(request: Request) {
   const body: unknown = await request.json().catch(() => null);
-  const parsed = registerSchema.safeParse(body);
+  const parsed = registerSchema.extend({ acceptedTerms: acceptedTermsSchema }).safeParse(body);
   if (!parsed.success) {
     const f = parsed.error.flatten().fieldErrors;
     return NextResponse.json(
-      { error: "invalid", fieldErrors: { email: f.email?.[0], password: f.password?.[0], displayName: f.displayName?.[0] } },
+      {
+        error: "invalid",
+        fieldErrors: {
+          email: f.email?.[0],
+          password: f.password?.[0],
+          displayName: f.displayName?.[0],
+          acceptedTerms: f.acceptedTerms?.[0],
+        },
+      },
       { status: 400 },
     );
   }
@@ -37,6 +45,7 @@ export async function POST(request: Request) {
     email: parsed.data.email,
     displayName: parsed.data.displayName,
     passwordHash: await hashPassword(parsed.data.password),
+    termsAcceptedAt: new Date().toISOString(),
   });
 
   const { token, expiresAt } = await createSession(user.id);

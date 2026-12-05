@@ -13,6 +13,7 @@ export interface AuthFieldErrors {
   email?: string;
   password?: string;
   displayName?: string;
+  acceptedTerms?: string;
 }
 
 export interface AuthResult {
@@ -25,10 +26,12 @@ interface AuthContextValue {
   status: "loading" | "guest" | "authenticated";
   user: User | null;
   googleAvailable: boolean;
-  register(email: string, password: string, displayName: string): Promise<AuthResult>;
+  register(email: string, password: string, displayName: string, acceptedTerms: boolean): Promise<AuthResult>;
   login(email: string, password: string): Promise<AuthResult>;
   loginWithGoogle(): Promise<AuthResult>;
   logout(): Promise<void>;
+  /** Permanently deletes the account on the server, then signs this device out. */
+  deleteAccount(): Promise<AuthResult>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -114,12 +117,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string, displayName: string): Promise<AuthResult> => {
+    async (email: string, password: string, displayName: string, acceptedTerms: boolean): Promise<AuthResult> => {
       try {
         const res = await apiFetch("/api/auth/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password, displayName }),
+          body: JSON.stringify({ email, password, displayName, acceptedTerms }),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -202,6 +205,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (status === "authenticated") void registerPushToken();
   }, [status]);
 
+  const signOutLocally = useCallback(async () => {
+    await clearToken();
+    await clearLocalUserData();
+    setUser(null);
+    setStatus("guest");
+  }, []);
+
   const logout = useCallback(async () => {
     await unregisterPushToken();
     try {
@@ -209,15 +219,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Best-effort - clearing the local token still logs the device out.
     }
-    await clearToken();
-    await clearLocalUserData();
-    setUser(null);
-    setStatus("guest");
-  }, []);
+    await signOutLocally();
+  }, [signOutLocally]);
+
+  const deleteAccount = useCallback(async (): Promise<AuthResult> => {
+    try {
+      // The server drops the account's sessions and push tokens itself.
+      const res = await apiFetch("/api/auth/account", { method: "DELETE" });
+      if (!res.ok) return { ok: false, error: he.account.delete.failed };
+    } catch {
+      return { ok: false, error: he.account.delete.failed };
+    }
+    await signOutLocally();
+    return { ok: true };
+  }, [signOutLocally]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status, user, googleAvailable: GOOGLE_AVAILABLE, register, login, loginWithGoogle, logout }),
-    [status, user, register, login, loginWithGoogle, logout],
+    () => ({ status, user, googleAvailable: GOOGLE_AVAILABLE, register, login, loginWithGoogle, logout, deleteAccount }),
+    [status, user, register, login, loginWithGoogle, logout, deleteAccount],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

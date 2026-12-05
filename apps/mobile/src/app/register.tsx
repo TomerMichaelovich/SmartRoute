@@ -6,6 +6,7 @@ import { he } from "@smartroute/core/i18n/he";
 import { AuthField } from "@/components/AuthField";
 import { Button } from "@/components/Button";
 import { GoogleButton } from "@/components/GoogleButton";
+import { GoogleTermsNotice, TermsCheckbox } from "@/components/TermsConsent";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { useAuth, type AuthFieldErrors } from "@/lib/auth-context";
@@ -18,6 +19,7 @@ export default function RegisterScreen() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
@@ -27,10 +29,14 @@ export default function RegisterScreen() {
   }
 
   async function handleSubmit() {
-    setPending(true);
     setError(undefined);
+    if (!acceptedTerms) {
+      setFieldErrors({ acceptedTerms: he.auth.errors.termsRequired });
+      return;
+    }
+    setPending(true);
     setFieldErrors({});
-    const result = await register(email, password, displayName);
+    const result = await register(email, password, displayName, acceptedTerms);
     setPending(false);
     if (result.ok) {
       goNext();
@@ -63,6 +69,7 @@ export default function RegisterScreen() {
         {googleAvailable && (
           <>
             <GoogleButton onPress={handleGoogle} disabled={pending} />
+            <GoogleTermsNotice />
             <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
               <Text style={styles.dividerText}>{he.auth.google.or}</Text>
@@ -98,6 +105,7 @@ export default function RegisterScreen() {
             textContentType="newPassword"
             error={fieldErrors.password}
           />
+          <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} error={fieldErrors.acceptedTerms} />
           {error && <Text style={styles.errorText}>{error}</Text>}
           <Button onPress={handleSubmit} disabled={pending} fullWidth>
             {pending ? he.common.loading : he.auth.register.submit}

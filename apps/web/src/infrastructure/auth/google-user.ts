@@ -9,9 +9,13 @@ const PROVIDER = "google" as const;
  * 1. Known Google identity -> that account.
  * 2. Same email already registered (e.g. via password) -> link Google to it
  *    (Google has verified the address, so this is safe).
- * 3. Otherwise -> new passwordless account.
+ * 3. Otherwise -> new passwordless account. `termsAcceptedAt` records consent
+ *    when the sign-in screen showed the terms notice (the app does).
  */
-export async function findOrCreateUserFromGoogleProfile(profile: GoogleProfile): Promise<User> {
+export async function findOrCreateUserFromGoogleProfile(
+  profile: GoogleProfile,
+  { termsAcceptedAt = null }: { termsAcceptedAt?: string | null } = {},
+): Promise<User> {
   const existing = await userRepository.findByOAuth(PROVIDER, profile.providerAccountId);
   if (existing) return existing;
 
@@ -26,6 +30,7 @@ export async function findOrCreateUserFromGoogleProfile(profile: GoogleProfile):
     email: profile.email,
     displayName: profile.displayName,
     passwordHash: null,
+    termsAcceptedAt,
   });
   await userRepository.linkOAuth(user.id, PROVIDER, profile.providerAccountId);
   return user;

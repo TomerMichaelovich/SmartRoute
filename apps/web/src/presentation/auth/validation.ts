@@ -20,6 +20,12 @@ export const registerSchema = z.object({
   displayName: z.string().trim().min(1, he.auth.errors.nameRequired),
 });
 
+/**
+ * The app's sign-up checkbox for the terms of use + privacy policy. Only the
+ * mobile REST route asks for it - the web's own sign-up pages are retired.
+ */
+export const acceptedTermsSchema = z.literal(true, { error: he.auth.errors.termsRequired });
+
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, he.auth.errors.passwordRequired),

@@ -102,6 +102,16 @@ export const he = {
       passwordTooShort: "הסיסמה חייבת לכלול לפחות 8 תווים",
       invalidCredentials: "אימייל או סיסמה שגויים",
       googleFailed: "ההתחברות עם Google נכשלה. נסו שוב.",
+      termsRequired: "כדי להירשם יש לאשר את תנאי השימוש ואת מדיניות הפרטיות",
+    },
+    terms: {
+      // Sign-up checkbox: "{agreePrefix}{termsLink}{and}{privacyLink}"
+      agreePrefix: "קראתי ואני מסכים/ה ל",
+      termsLink: "תנאי השימוש",
+      and: " ול",
+      privacyLink: "מדיניות הפרטיות",
+      // Under the Google button: "{googlePrefix}{termsLink}{and}{privacyLink}"
+      googlePrefix: "המשך עם Google מהווה הסכמה ל",
     },
   },
   account: {
@@ -110,6 +120,21 @@ export const he = {
     nameLabel: "שם",
     logout: "התנתקות",
     loggingOut: "מתנתק...",
+    legalHeading: "מידע משפטי",
+    terms: "תנאי השימוש",
+    privacy: "מדיניות הפרטיות",
+    delete: {
+      button: "מחיקת החשבון",
+      deleting: "מוחק את החשבון...",
+      confirmTitle: "למחוק את החשבון?",
+      confirmBody:
+        "החשבון יימחק לצמיתות, יחד עם הרשימות שלכם והיסטוריית הקניות.\n\nרשימות ששיתפתם יימחקו גם אצל מי ששיתפתם איתו, ומרשימות ששותפו איתכם תוסרו.\n\nאי אפשר לבטל את הפעולה.",
+      confirm: "מחיקה לצמיתות",
+      cancel: "ביטול",
+      failed: "מחיקת החשבון נכשלה. נסו שוב.",
+      doneTitle: "החשבון נמחק",
+      doneBody: "החשבון וכל המידע שלו נמחקו.",
+    },
   },
   household: {
     title: "הבית שלי",

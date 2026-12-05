@@ -5,6 +5,8 @@ export interface CreateUserInput {
   email: string;
   displayName: string;
   passwordHash?: string | null;
+  /** Set when the sign-up screen showed the terms + privacy policy and the user agreed. */
+  termsAcceptedAt?: string | null;
 }
 
 export interface IUserRepository {
@@ -16,6 +18,14 @@ export interface IUserRepository {
   ): Promise<(User & { passwordHash: string | null }) | null>;
   create(input: CreateUserInput): Promise<User>;
   setPasswordHash(userId: string, passwordHash: string): Promise<void>;
+  /**
+   * Erases the account and the personal data tied to it, in one transaction:
+   * its sessions, Google link, push tokens, OCR quota rows and shopping trips;
+   * its own lists (emptied, unshared and soft-deleted, so the share links stop
+   * working for everyone); its place in lists others shared with it, along with
+   * its name on their items. Analytics events are kept but detached from it.
+   */
+  deleteAccount(userId: string): Promise<void>;
 
   findByOAuth(
     provider: AuthProvider,

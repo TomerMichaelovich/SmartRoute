@@ -29,7 +29,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "google_verification_failed" }, { status: 401 });
   }
 
-  const user = await findOrCreateUserFromGoogleProfile(profile);
+  // Both of the app's Google buttons sit above the "by continuing you agree to
+  // the terms and privacy policy" notice, so a new account made here has agreed.
+  const user = await findOrCreateUserFromGoogleProfile(profile, { termsAcceptedAt: new Date().toISOString() });
   const { token, expiresAt } = await createSession(user.id);
   return NextResponse.json({ user, token, expiresAt: expiresAt.toISOString() });
 }
