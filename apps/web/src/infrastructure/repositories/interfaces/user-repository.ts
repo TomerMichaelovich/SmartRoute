@@ -18,6 +18,9 @@ export interface IUserRepository {
   ): Promise<(User & { passwordHash: string | null }) | null>;
   create(input: CreateUserInput): Promise<User>;
   setPasswordHash(userId: string, passwordHash: string): Promise<void>;
+  /** When the user last agreed to the terms + privacy policy; null if never. */
+  findTermsAcceptedAt(userId: string): Promise<string | null>;
+  setTermsAcceptedAt(userId: string, acceptedAt: string): Promise<void>;
   /**
    * Erases the account and the personal data tied to it, in one transaction:
    * its sessions, Google link, push tokens, OCR quota rows and shopping trips;

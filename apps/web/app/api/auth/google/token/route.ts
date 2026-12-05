@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSession } from "@/src/infrastructure/auth/session";
+import { userNeedsTerms } from "@/src/infrastructure/auth/terms";
 import { isGoogleNativeSignInConfigured, verifyGoogleIdToken } from "@/src/infrastructure/auth/google-oauth";
 import { findOrCreateUserFromGoogleProfile } from "@/src/infrastructure/auth/google-user";
 
@@ -33,5 +34,10 @@ export async function POST(request: Request) {
   // the terms and privacy policy" notice, so a new account made here has agreed.
   const user = await findOrCreateUserFromGoogleProfile(profile, { termsAcceptedAt: new Date().toISOString() });
   const { token, expiresAt } = await createSession(user.id);
-  return NextResponse.json({ user, token, expiresAt: expiresAt.toISOString() });
+  return NextResponse.json({
+    user,
+    token,
+    expiresAt: expiresAt.toISOString(),
+    needsTerms: await userNeedsTerms(user.id),
+  });
 }

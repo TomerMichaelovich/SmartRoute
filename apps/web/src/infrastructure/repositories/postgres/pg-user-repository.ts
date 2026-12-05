@@ -68,6 +68,18 @@ export class PgUserRepository implements IUserRepository {
     await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
   }
 
+  async findTermsAcceptedAt(userId: string): Promise<string | null> {
+    const [row] = await db
+      .select({ termsAcceptedAt: users.termsAcceptedAt })
+      .from(users)
+      .where(eq(users.id, userId));
+    return row?.termsAcceptedAt ?? null;
+  }
+
+  async setTermsAcceptedAt(userId: string, acceptedAt: string): Promise<void> {
+    await db.update(users).set({ termsAcceptedAt: acceptedAt }).where(eq(users.id, userId));
+  }
+
   async deleteAccount(userId: string): Promise<void> {
     const now = new Date().toISOString();
 

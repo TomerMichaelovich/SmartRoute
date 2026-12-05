@@ -112,6 +112,15 @@ export const he = {
       privacyLink: "מדיניות הפרטיות",
       // Under the Google button: "{googlePrefix}{termsLink}{and}{privacyLink}"
       googlePrefix: "המשך עם Google מהווה הסכמה ל",
+      // Blocking prompt for signed-in users who haven't agreed to the current terms.
+      prompt: {
+        title: "תנאי השימוש ומדיניות הפרטיות",
+        body: "כדי להמשיך להשתמש ב־NAVIO, נשמח שתעברו על תנאי השימוש ומדיניות הפרטיות ותאשרו אותם.",
+        accept: "אישור והמשך",
+        accepting: "שומר...",
+        logout: "התנתקות",
+        failed: "השמירה נכשלה. בדקו את החיבור ונסו שוב.",
+      },
     },
   },
   account: {

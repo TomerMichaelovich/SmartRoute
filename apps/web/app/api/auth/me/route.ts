@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { userNeedsTerms } from "@/src/infrastructure/auth/terms";
 import { getCurrentUser } from "@/src/presentation/auth/dal";
 
 /**
@@ -10,5 +11,5 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  return NextResponse.json({ user });
+  return NextResponse.json({ user, needsTerms: await userNeedsTerms(user.id) });
 }

@@ -6,6 +6,7 @@ import { I18nManager, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PendingInviteResume } from "@/components/PendingInviteResume";
+import { TermsGate } from "@/components/TermsGate";
 import { UpdateRequiredGate } from "@/components/UpdateRequiredGate";
 import { COLORS } from "@/constants/colors";
 import { AuthProvider } from "@/lib/auth-context";
@@ -46,6 +47,7 @@ export default function RootLayout() {
             <Stack screenOptions={{ headerShown: false }} />
             {/* Inside the gate: a blocked old version has no navigator to open links into. */}
             <PendingInviteResume />
+            <TermsGate />
           </UpdateRequiredGate>
         </SafeAreaView>
       </AuthProvider>

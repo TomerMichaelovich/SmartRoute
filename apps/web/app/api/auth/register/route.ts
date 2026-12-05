@@ -49,5 +49,6 @@ export async function POST(request: Request) {
   });
 
   const { token, expiresAt } = await createSession(user.id);
-  return NextResponse.json({ user, token, expiresAt: expiresAt.toISOString() }, { status: 201 });
+  // Agreed on this very request, via the sign-up checkbox.
+  return NextResponse.json({ user, token, expiresAt: expiresAt.toISOString(), needsTerms: false }, { status: 201 });
 }

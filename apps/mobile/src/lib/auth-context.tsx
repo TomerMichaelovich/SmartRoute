@@ -26,6 +26,9 @@ interface AuthContextValue {
   status: "loading" | "guest" | "authenticated";
   user: User | null;
   googleAvailable: boolean;
+  /** Signed in, but hasn't agreed to the current terms + privacy policy yet (see TermsGate). */
+  needsTerms: boolean;
+  acceptTerms(): Promise<AuthResult>;
   register(email: string, password: string, displayName: string, acceptedTerms: boolean): Promise<AuthResult>;
   login(email: string, password: string): Promise<AuthResult>;
   loginWithGoogle(): Promise<AuthResult>;
@@ -85,6 +88,7 @@ async function runGuestClaim(): Promise<void> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<"loading" | "guest" | "authenticated">("loading");
   const [user, setUser] = useState<User | null>(null);
+  const [needsTerms, setNeedsTerms] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -96,8 +100,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await apiFetch("/api/auth/me");
         if (res.ok) {
-          const data: { user: User } = await res.json();
+          const data: { user: User; needsTerms?: boolean } = await res.json();
           setUser(data.user);
+          setNeedsTerms(data.needsTerms === true);
           setStatus("authenticated");
           return;
         }
@@ -109,9 +114,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
-  const applySession = useCallback(async (nextUser: User, token: string) => {
-    await setToken(token);
-    setUser(nextUser);
+  /** `data` is a sign-in response: { user, token, needsTerms }. */
+  const applySession = useCallback(async (data: { user: User; token: string; needsTerms?: boolean }) => {
+    await setToken(data.token);
+    setUser(data.user);
+    setNeedsTerms(data.needsTerms === true);
     setStatus("authenticated");
     void runGuestClaim();
   }, []);
@@ -128,7 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!res.ok) {
           return { ok: false, error: data.error === "invalid" ? undefined : data.error, fieldErrors: data.fieldErrors };
         }
-        await applySession(data.user, data.token);
+        await applySession(data);
         return { ok: true };
       } catch {
         return { ok: false, error: he.common.error };
@@ -149,7 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!res.ok) {
           return { ok: false, error: data.error, fieldErrors: data.fieldErrors };
         }
-        await applySession(data.user, data.token);
+        await applySession(data);
         return { ok: true };
       } catch {
         return { ok: false, error: he.common.error };
@@ -190,7 +197,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: he.auth.errors.googleFailed };
       }
       console.log("[loginWithGoogle] applying session...");
-      await applySession(data.user, data.token);
+      await applySession(data);
       console.log("[loginWithGoogle] done, session applied");
       return { ok: true };
     } catch (err) {
@@ -209,7 +216,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await clearToken();
     await clearLocalUserData();
     setUser(null);
+    setNeedsTerms(false);
     setStatus("guest");
+  }, []);
+
+  const acceptTerms = useCallback(async (): Promise<AuthResult> => {
+    try {
+      const res = await apiFetch("/api/auth/terms", { method: "POST" });
+      if (!res.ok) return { ok: false, error: he.auth.terms.prompt.failed };
+    } catch {
+      return { ok: false, error: he.auth.terms.prompt.failed };
+    }
+    setNeedsTerms(false);
+    return { ok: true };
   }, []);
 
   const logout = useCallback(async () => {
@@ -235,8 +254,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [signOutLocally]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status, user, googleAvailable: GOOGLE_AVAILABLE, register, login, loginWithGoogle, logout, deleteAccount }),
-    [status, user, register, login, loginWithGoogle, logout, deleteAccount],
+    () => ({
+      status,
+      user,
+      googleAvailable: GOOGLE_AVAILABLE,
+      needsTerms,
+      acceptTerms,
+      register,
+      login,
+      loginWithGoogle,
+      logout,
+      deleteAccount,
+    }),
+    [status, user, needsTerms, acceptTerms, register, login, loginWithGoogle, logout, deleteAccount],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

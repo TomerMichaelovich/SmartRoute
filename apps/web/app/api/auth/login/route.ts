@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { userRepository } from "@/src/infrastructure/container";
 import { verifyPassword } from "@/src/infrastructure/auth/password";
 import { createSession } from "@/src/infrastructure/auth/session";
+import { userNeedsTerms } from "@/src/infrastructure/auth/terms";
 import { loginSchema } from "@/src/presentation/auth/validation";
 import { he } from "@smartroute/core/i18n/he";
 
@@ -25,5 +26,10 @@ export async function POST(request: Request) {
 
   const { token, expiresAt } = await createSession(record.id);
   const user = { id: record.id, email: record.email, displayName: record.displayName, createdAt: record.createdAt };
-  return NextResponse.json({ user, token, expiresAt: expiresAt.toISOString() });
+  return NextResponse.json({
+    user,
+    token,
+    expiresAt: expiresAt.toISOString(),
+    needsTerms: await userNeedsTerms(record.id),
+  });
 }
