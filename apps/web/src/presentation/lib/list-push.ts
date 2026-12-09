@@ -119,15 +119,21 @@ export interface AdminMessageResult {
 /**
  * A message the team writes in the admin panel (e.g. to users drifting away),
  * shown as a phone notification on every registered device of `userIds`;
- * tapping it opens the app. Awaited, unlike the list pushes, so the admin
+ * tapping it opens the app, which reports the tap for the notification log. Awaited, unlike the list pushes, so the admin
  * sees how many devices it reached.
  */
-export async function sendAdminMessage(userIds: string[], title: string, body: string): Promise<AdminMessageResult> {
+export async function sendAdminMessage(
+  notificationId: string,
+  userIds: string[],
+  title: string,
+  body: string,
+): Promise<AdminMessageResult> {
   const tokens = await pushTokenRepository.findTokensForUsers(userIds);
   const accepted = await sendToTokens(tokens, () => ({
     title,
     body,
-    data: { type: "admin-message" },
+    // The app reports a tap on it back with this id (/api/admin-notifications/opened).
+    data: { type: "admin-message", notificationId },
     channelId: ANNOUNCEMENTS_CHANNEL,
     sound: "default",
   }));

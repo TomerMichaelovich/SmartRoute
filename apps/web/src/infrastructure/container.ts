@@ -20,6 +20,7 @@ import { PgProductListingRepository } from "./repositories/postgres/pg-product-l
 import { PgProductRepository } from "./repositories/postgres/pg-product-repository";
 import { PgPromotionRepository } from "./repositories/postgres/pg-promotion-repository";
 import { PgPushTokenRepository } from "./repositories/postgres/pg-push-token-repository";
+import { PgAdminNotificationRepository } from "./repositories/postgres/pg-admin-notification-repository";
 import { PgRouteRepository } from "./repositories/postgres/pg-route-repository";
 import { PgSessionRepository } from "./repositories/postgres/pg-session-repository";
 import { PgShoppingListRepository } from "./repositories/postgres/pg-shopping-list-repository";
@@ -55,6 +56,7 @@ export const sessionRepository = new PgSessionRepository();
 export const householdRepository = new PgHouseholdRepository();
 export const userAdminRepository = new PgUserAdminRepository();
 export const pushTokenRepository = new PgPushTokenRepository();
+export const adminNotificationRepository = new PgAdminNotificationRepository();
 export const walkableMapRepository = new PgWalkableMapRepository();
 export const mapVideoRepository = new PgMapVideoRepository();
 export const mapMarkRepository = new PgMapMarkRepository();

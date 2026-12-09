@@ -3,7 +3,11 @@
 import { useActionState, useState } from "react";
 import type { UserLifecycleStatus } from "@smartroute/core/application/analytics/user-insights";
 import type { SendNotificationState } from "@/src/presentation/actions/admin-notification-actions";
-import { NOTIFICATION_BODY_MAX, NOTIFICATION_TITLE_MAX } from "@/src/presentation/lib/admin-notification-limits";
+import {
+  NOTIFICATION_BODY_MAX,
+  NOTIFICATION_TITLE_MAX,
+  RECENT_NOTIFICATION_DAYS,
+} from "@/src/presentation/lib/admin-notification-limits";
 
 export interface SegmentOption {
   status: UserLifecycleStatus;
@@ -11,6 +15,10 @@ export interface SegmentOption {
   users: number;
   /** Users with a registered phone. */
   reachable: number;
+  /** Of `reachable`, those who got an admin notification within RECENT_NOTIFICATION_DAYS. */
+  recentlyNotified: number;
+  /** The last notification sent to this segment, already formatted ("לפני 3 ימים"). */
+  lastSentLabel: string | null;
 }
 
 interface SegmentNotificationFormProps {
@@ -24,8 +32,9 @@ export function SegmentNotificationForm({ segments, defaultSegment, sendNotifica
   const [segment, setSegment] = useState(defaultSegment);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [skipRecent, setSkipRecent] = useState(true);
   const selected = segments.find((s) => s.status === segment);
-  const reachable = selected?.reachable ?? 0;
+  const reachable = (selected?.reachable ?? 0) - (skipRecent ? (selected?.recentlyNotified ?? 0) : 0);
 
   return (
     <form
@@ -52,8 +61,24 @@ export function SegmentNotificationForm({ segments, defaultSegment, sendNotifica
           ))}
         </select>
         <span className="text-xs text-neutral-500">
-          {selected?.users ?? 0} משתמשים בקבוצה, מתוכם {reachable} עם טלפון רשום שיקבלו את ההתראה
+          {selected?.users ?? 0} משתמשים בקבוצה, מתוכם {selected?.reachable ?? 0} עם טלפון רשום
         </span>
+        {selected?.lastSentLabel && (
+          <span className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+            לקבוצה הזו כבר נשלחה התראה {selected.lastSentLabel}
+          </span>
+        )}
+      </label>
+
+      <label className="flex items-center gap-2 text-sm text-neutral-600">
+        <input
+          type="checkbox"
+          name="skipRecent"
+          checked={skipRecent}
+          onChange={(e) => setSkipRecent(e.target.checked)}
+        />
+        לדלג על מי שקיבל התראה ב-{RECENT_NOTIFICATION_DAYS} הימים האחרונים
+        {selected && selected.recentlyNotified > 0 && ` (${selected.recentlyNotified} משתמשים)`}
       </label>
 
       <label className="flex flex-col gap-1 text-sm text-neutral-600">
@@ -103,7 +128,8 @@ export function SegmentNotificationForm({ segments, defaultSegment, sendNotifica
       {state?.status === "error" && <p className="text-sm text-red-600">{state.message}</p>}
       {state?.status === "sent" && (
         <p className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800">
-          נשלח ל-{state.users} משתמשים ({state.accepted} מתוך {state.devices} מכשירים התקבלו).
+          נשלח ל-{state.users} משתמשים ({state.accepted} מתוך {state.devices} מכשירים התקבלו)
+          {state.skippedRecent > 0 && `, ${state.skippedRecent} דולגו כי קיבלו התראה לאחרונה`}.
         </p>
       )}
 

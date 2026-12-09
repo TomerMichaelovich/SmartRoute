@@ -126,6 +126,41 @@ export const pushTokens = pgTable(
   ],
 );
 
+/** A phone notification the team sent from the admin panel to a user segment. */
+export const adminNotifications = pgTable(
+  "admin_notifications",
+  {
+    id: text("id").primaryKey(),
+    // A UserLifecycleStatus ("at_risk", ...), as computed at send time.
+    segment: text("segment").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    // Null when sent by the owner login (ADMIN_PASSWORD), which has no admin_users row.
+    sentByAdminUserId: text("sent_by_admin_user_id"),
+    sentByName: text("sent_by_name").notNull(),
+    deviceCount: integer("device_count").notNull(),
+    acceptedCount: integer("accepted_count").notNull(),
+    // Segment members left out because they got a notification within the last few days.
+    skippedRecentCount: integer("skipped_recent_count").notNull().default(0),
+    createdAt: timestamp("created_at", { mode: "string" }).notNull().defaultNow(),
+  },
+  (table) => [index("admin_notifications_created_at_idx").on(table.createdAt)],
+);
+
+/** Who a notification went to, and whether they tapped it (reported by the app). */
+export const adminNotificationRecipients = pgTable(
+  "admin_notification_recipients",
+  {
+    notificationId: text("notification_id").notNull(),
+    userId: text("user_id").notNull(),
+    openedAt: timestamp("opened_at", { mode: "string" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.notificationId, table.userId] }),
+    index("admin_notification_recipients_user_id_idx").on(table.userId),
+  ],
+);
+
 export const households = pgTable("households", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),

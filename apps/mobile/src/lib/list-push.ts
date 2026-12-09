@@ -20,7 +20,8 @@ import { updateMyListWidget } from "@/widgets/refresh-my-list-widget";
  * sharing panel; once approved, the requester gets a "you're in" one
  * (notifyJoinApproved) that opens the list. Taps: ListNotificationOpener.
  * The team can also send messages from the admin panel (sendAdminMessage,
- * e.g. to users drifting away); tapping one just opens the app.
+ * e.g. to users drifting away); tapping one opens the app and reports the
+ * tap (reportAdminNotificationOpened) for the admin's notification log.
  * Android only.
  */
 const LIST_PUSH_TASK = "navio-list-changed-push";
@@ -35,6 +36,8 @@ const PERMISSION_ASKED_KEY = "navio:notificationPermissionAsked";
 export interface ListPushPayload {
   type?: string;
   shareCode?: string;
+  /** On "admin-message" pushes: reported back when tapped. */
+  notificationId?: string;
 }
 
 /** Expo delivers the push's `data` as a JSON string under one of these keys depending on app state. */
@@ -140,6 +143,19 @@ export async function registerPushToken(): Promise<void> {
     });
   } catch {
     // Retried on the next launch.
+  }
+}
+
+/** Tells the server an admin notification was tapped, for its "opened" count. Best-effort. */
+export async function reportAdminNotificationOpened(notificationId: string): Promise<void> {
+  try {
+    await apiFetch("/api/admin-notifications/opened", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notificationId }),
+    });
+  } catch {
+    // Only a statistic - not worth retrying.
   }
 }
 
