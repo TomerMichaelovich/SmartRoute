@@ -1,3 +1,4 @@
+import { numberVariants } from "./hebrew-number";
 import { normalizeHebrewText } from "./normalize-hebrew-text";
 
 /**
@@ -70,6 +71,28 @@ export function listLineCores(normalized: string): string[] {
   const noBrand = withoutBrands(noQuantity || normalized);
   const noPercent = noBrand.split(" ").filter((t) => !/^[\d.]*%$/.test(t)).join(" ");
   return [...new Set([noQuantity, noBrand, noPercent])].filter((v) => v && v !== normalized);
+}
+
+/**
+ * The line and its cores in the other number ("טורטיות" -> "טורטיה", "גבינה צהובה"
+ * -> "גבינות צהובות"). Only an exact hit may count - most forms name nothing.
+ */
+export function inflectedForms(normalized: string): string[] {
+  const cores = listLineCores(normalized);
+  const forms = new Set<string>();
+  for (const text of [normalized, ...cores]) for (const variant of numberVariants(text)) forms.add(variant);
+  forms.delete(normalized);
+  for (const core of cores) forms.delete(core);
+  return [...forms];
+}
+
+/**
+ * Every form of a normalized line worth matching exactly against names and aliases,
+ * most specific first: its cores (listLineCores), then the inflected forms. Excludes
+ * the line itself.
+ */
+export function lineForms(normalized: string): string[] {
+  return [...listLineCores(normalized), ...inflectedForms(normalized)];
 }
 
 /** The cleanest form worth fuzzy-matching: brands and counts can only add noise there. */

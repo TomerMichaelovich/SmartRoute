@@ -4,7 +4,7 @@ import type { ProductListing } from "@smartroute/core/domain/entities/product-li
 import type { RouteStopPlace } from "@smartroute/core/domain/entities/route";
 import type { ShoppingListItem, ShoppingListItemPlaceChoice } from "@smartroute/core/domain/entities/shopping-list";
 import { effectiveVariant } from "../basket/effective-variant";
-import { listLineCores } from "../classification/list-line";
+import { lineForms } from "../classification/list-line";
 import { normalizeHebrewText } from "../classification/normalize-hebrew-text";
 import { effectiveKindChoice, matchesKind, placeKindLabel } from "./product-kind";
 
@@ -112,7 +112,7 @@ function looseCandidates(item: ShoppingListItem, places: StorePlaces, genericSku
   const matched = item.classification?.matchedProductId;
   const candidates = new Set<string>();
   if (matched && places.carried.has(matched)) candidates.add(matched);
-  for (const core of listLineCores(normalizeHebrewText(item.rawText))) {
+  for (const core of lineForms(normalizeHebrewText(item.rawText))) {
     for (const id of places.byAlias.get(core) ?? []) candidates.add(id);
   }
   for (const itemKey of (matched && genericSkuKeys?.get(matched)) || []) {

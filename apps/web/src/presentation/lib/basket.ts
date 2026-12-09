@@ -7,7 +7,7 @@ import {
 import { effectiveVariant } from "@smartroute/core/application/basket/effective-variant";
 import { needsVariantChoice } from "@smartroute/core/application/basket/needs-variant-choice";
 import type { ShoppingList, ShoppingListItem, ShoppingListItemVariant } from "@smartroute/core/domain/entities/shopping-list";
-import { listLineCores } from "@smartroute/core/application/classification/list-line";
+import { lineForms } from "@smartroute/core/application/classification/list-line";
 import { normalizeHebrewText } from "@smartroute/core/application/classification/normalize-hebrew-text";
 import { resolveBeforeBranch } from "@smartroute/core/application/classification/resolve-before-branch";
 import { isRecognized } from "@smartroute/core/domain/entities/classification-result";
@@ -61,7 +61,7 @@ async function withLineOptions(items: ShoppingListItem[], options: Map<string, S
     const normalized = normalizeHebrewText(item.rawText);
     // The alias a typo was recognized as ("במבע" -> "במבה") names them too.
     const alias = item.classification?.matchedAlias;
-    return [normalized, ...listLineCores(normalized), ...(alias ? [normalizeHebrewText(alias)] : [])];
+    return [normalized, ...lineForms(normalized), ...(alias ? [normalizeHebrewText(alias)] : [])];
   };
   const byText = await importedCatalogRepository.skuOptionsByAlias([...new Set(lines.flatMap(textsOf))]);
   const merged = new Map(options);

@@ -1,5 +1,6 @@
 import type { Product } from "@smartroute/core/domain/entities/product";
 import { diceCoefficient } from "./dice-coefficient";
+import { numberVariants } from "./hebrew-number";
 import { normalizeHebrewText } from "./normalize-hebrew-text";
 
 const MIN_FUZZY_SCORE = 0.5;
@@ -13,14 +14,18 @@ const MIN_FUZZY_SCORE = 0.5;
 export function rankStoreCandidates(rawText: string, products: Product[], limit = 4): Product[] {
   const normalized = normalizeHebrewText(rawText);
   if (!normalized) return [];
+  // The text in the other number names them too ("טורטיות" -> "טורטיה").
+  const texts = [normalized, ...numberVariants(normalized)];
   const ranked: Array<{ product: Product; tier: number; score: number }> = [];
   for (const product of products) {
     let tier = Infinity;
     let score = 0;
     for (const alias of product.normalizedAliases) {
-      if (alias === normalized || alias.startsWith(normalized)) tier = Math.min(tier, 0);
-      else if (alias.split(" ").some((word) => word.startsWith(normalized))) tier = Math.min(tier, 1);
-      else if (alias.includes(normalized)) tier = Math.min(tier, 2);
+      for (const text of texts) {
+        if (alias === text || alias.startsWith(text)) tier = Math.min(tier, 0);
+        else if (alias.split(" ").some((word) => word.startsWith(text))) tier = Math.min(tier, 1);
+        else if (alias.includes(text)) tier = Math.min(tier, 2);
+      }
       score = Math.max(score, diceCoefficient(normalized, alias));
     }
     if (tier === Infinity && score >= MIN_FUZZY_SCORE) tier = 3;

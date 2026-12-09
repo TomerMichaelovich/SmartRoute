@@ -1,5 +1,6 @@
 import type { ClassificationLayer } from "../classification-layer.interface";
-import { listLineCores } from "../list-line";
+import { exactAliasMatch } from "../imported-aliases";
+import { inflectedForms, listLineCores } from "../list-line";
 import { normalizeHebrewText } from "../normalize-hebrew-text";
 
 /**
@@ -35,13 +36,6 @@ function rewrites(text: string, variants: Set<string>): void {
       variants.add(text.slice(prefix.length));
     }
   }
-
-  if (text.endsWith("ים") && text.length > 3) {
-    variants.add(text.slice(0, -2));
-  }
-  if (text.endsWith("ות") && text.length > 3) {
-    variants.add(text.slice(0, -2));
-  }
 }
 
 /**
@@ -61,22 +55,32 @@ function candidateVariants(normalized: string): string[] {
 }
 
 /**
- * Applies synonym/prefix/suffix rewrites and re-attempts an exact match.
+ * Applies synonym/prefix rewrites and re-attempts an exact match, then the line
+ * in the other number ("טורטיות" -> "טורטיה", "גבינות צהובות" -> "גבינה צהובה").
  * A rewrite is only ever surfaced if it lands on a real catalog entry - this
- * is what keeps prefix/suffix stripping safe against mangling real product
+ * is what keeps prefix/suffix rewriting safe against mangling real product
  * names that legitimately start or end with those letters.
  */
 export const normalizationLayer: ClassificationLayer = {
   name: "normalization",
   acceptThreshold: 0.9,
   async classify(_rawText, ctx) {
-    for (const variant of candidateVariants(ctx.normalized)) {
-      for (const product of ctx.products) {
-        if (product.normalizedAliases.includes(variant)) {
-          return { productId: product.id, confidence: 0.9 };
-        }
-      }
+    const byAlias = new Map<string, string>();
+    for (const product of ctx.products) {
+      for (const alias of product.normalizedAliases) if (!byAlias.has(alias)) byAlias.set(alias, product.id);
     }
-    return null;
+    const firstHit = (variants: string[]) => {
+      for (const variant of variants) {
+        const productId = byAlias.get(variant);
+        if (productId) return { productId, confidence: 0.9 };
+      }
+      return null;
+    };
+    const rewritten = firstHit(candidateVariants(ctx.normalized));
+    if (rewritten) return rewritten;
+    // A line the stores' products are named exactly ("דניות" - cookies) is theirs, not
+    // a generic product's in the other number ("דני"): the imported-alias layer takes it.
+    if (ctx.aliases && exactAliasMatch(ctx.normalized, ctx.aliases, { inflected: false })) return null;
+    return firstHit(inflectedForms(ctx.normalized));
   },
 };

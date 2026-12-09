@@ -2,7 +2,7 @@ import type { ProductCategory } from "@smartroute/core/domain/entities/product";
 import { findShelfGroup } from "@smartroute/core/domain/value-objects/shelf-group";
 import { diceCoefficient } from "./dice-coefficient";
 import { contentWords, headOf, sameHeadWord, similarWords } from "./head-word";
-import { fuzzyCore, listLineCores } from "./list-line";
+import { fuzzyCore, lineForms, listLineCores } from "./list-line";
 import { normalizeHebrewText } from "./normalize-hebrew-text";
 
 /**
@@ -64,9 +64,16 @@ export function buildAliasIndex(rows: ImportedAliasRow[]): ImportedAliasIndex {
   return { exact, byWord };
 }
 
-/** The alias the line names exactly, as typed or without counts, units and brands ("2 ג'ין"). */
-export function exactAliasMatch(normalized: string, index: ImportedAliasIndex): AliasHit | null {
-  for (const text of [normalized, ...listLineCores(normalized)]) {
+/**
+ * The alias the line names exactly, as typed, without counts, units and brands ("2 ג'ין"),
+ * or - unless `inflected` is false - in the other number ("טורטיות" -> "טורטיה").
+ */
+export function exactAliasMatch(
+  normalized: string,
+  index: ImportedAliasIndex,
+  { inflected = true }: { inflected?: boolean } = {},
+): AliasHit | null {
+  for (const text of [normalized, ...(inflected ? lineForms(normalized) : listLineCores(normalized))]) {
     const hit = index.exact.get(text);
     if (hit) return hit;
   }

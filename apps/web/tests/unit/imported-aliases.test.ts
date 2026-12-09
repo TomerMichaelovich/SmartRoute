@@ -31,6 +31,8 @@ const index = buildAliasIndex([
   // One alias in two groups: the one most of its products stand in counts.
   { alias: "עוגיות", shelfGroup: "toys-games", products: 1 },
   { alias: "עוגיות", shelfGroup: "cookies-biscuits", products: 9 },
+  { alias: "טורטיה", shelfGroup: "pita-wraps", products: 6 },
+  { alias: "דניות", shelfGroup: "cookies-biscuits", products: 2 },
 ]);
 
 function serviceWith(catalog: Product[]) {
@@ -89,6 +91,18 @@ describe("imported products' aliases in classification", () => {
     expect((await service.classify("ג'ין")).source).toBe("alias");
     catalog.push(product("gin", "ג'ין"));
     expect(await service.classify("ג'ין")).toMatchObject({ source: "dictionary", matchedProductId: "gin" });
+  });
+
+  it("recognizes an alias written in the other number", async () => {
+    expect(await serviceWith([]).classify("טורטיות")).toMatchObject({ source: "alias", matchedAlias: "טורטיה" });
+    expect((await serviceWith([]).classify("3 טורטיות")).matchedAlias).toBe("טורטיה");
+    expect((await serviceWith([]).classify("עוגייה")).matchedAlias).toBe("עוגיות");
+  });
+
+  it("takes the stores' exact name over a generic product in the other number", async () => {
+    const result = await serviceWith([product("dani", "דני")]).classify("דניות");
+    expect(result.matchedProductId).toBeUndefined();
+    expect(result.matchedAlias).toBe("דניות");
   });
 
   it("files an alias under the group most of its products stand in", () => {

@@ -126,6 +126,12 @@ describe("ClassificationService", () => {
     expect(result.matchedProductId).toBe(productByName("בגט").id);
   });
 
+  it("resolves a plural phrase whose words agree via the normalization layer", async () => {
+    const result = await service.classify("גבינות צהובות");
+    expect(result.source).toBe("normalization");
+    expect(result.matchedProductId).toBe(productByName("גבינה צהובה פרוסה").id);
+  });
+
   it("resolves a typo via the fuzzy layer with alternatives for low-confidence picks", async () => {
     const result = await service.classify("עגבניוט");
     expect(result.source).toBe("fuzzy");
