@@ -64,7 +64,15 @@ export default async function AdminUsersPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-lg font-semibold text-neutral-900">משתמשים</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-lg font-semibold text-neutral-900">משתמשים</h1>
+        <Link
+          href={`/admin/users/notify${status ? `?segment=${status}` : ""}`}
+          className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white"
+        >
+          שליחת התראה
+        </Link>
+      </div>
 
       <div className="flex flex-wrap gap-3">
         <div className="w-32">

@@ -19,13 +19,17 @@ import { updateMyListWidget } from "@/widgets/refresh-my-list-widget";
  * request" notification (server: notifyJoinRequested) that opens the list's
  * sharing panel; once approved, the requester gets a "you're in" one
  * (notifyJoinApproved) that opens the list. Taps: ListNotificationOpener.
+ * The team can also send messages from the admin panel (sendAdminMessage,
+ * e.g. to users drifting away); tapping one just opens the app.
  * Android only.
  */
 const LIST_PUSH_TASK = "navio-list-changed-push";
 /** Must match JOIN_REQUESTS_CHANNEL in apps/web's list-push.ts. */
 const JOIN_REQUESTS_CHANNEL = "join-requests";
+/** Must match ANNOUNCEMENTS_CHANNEL in apps/web's list-push.ts. */
+const ANNOUNCEMENTS_CHANNEL = "announcements";
 /** Push types that show a notification; the rest are silent widget refreshes. */
-const VISIBLE_TYPES = new Set(["join-requested", "join-approved"]);
+const VISIBLE_TYPES = new Set(["join-requested", "join-approved", "admin-message"]);
 const PERMISSION_ASKED_KEY = "navio:notificationPermissionAsked";
 
 export interface ListPushPayload {
@@ -81,6 +85,12 @@ export function registerJoinRequestNotifications(): void {
     importance: Notifications.AndroidImportance.HIGH,
   }).catch((error) => {
     console.warn("[list-push] failed to create the join-requests channel", error);
+  });
+  Notifications.setNotificationChannelAsync(ANNOUNCEMENTS_CHANNEL, {
+    name: he.announcements.channelName,
+    importance: Notifications.AndroidImportance.DEFAULT,
+  }).catch((error) => {
+    console.warn("[list-push] failed to create the announcements channel", error);
   });
 }
 

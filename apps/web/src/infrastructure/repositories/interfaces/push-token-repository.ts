@@ -6,4 +6,6 @@ export interface IPushTokenRepository {
   /** Drops tokens Expo reported as no longer registered (app uninstalled). */
   deleteTokens(tokens: string[]): Promise<void>;
   findTokensForUsers(userIds: string[]): Promise<string[]>;
+  /** Users with at least one registered device - who a phone notification can reach. */
+  listUserIdsWithTokens(): Promise<Set<string>>;
 }

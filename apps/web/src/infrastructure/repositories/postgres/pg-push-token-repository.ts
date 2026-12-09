@@ -29,4 +29,9 @@ export class PgPushTokenRepository implements IPushTokenRepository {
       .where(inArray(pushTokens.userId, userIds));
     return rows.map((r) => r.token);
   }
+
+  async listUserIdsWithTokens(): Promise<Set<string>> {
+    const rows = await db.selectDistinct({ userId: pushTokens.userId }).from(pushTokens);
+    return new Set(rows.map((r) => r.userId));
+  }
 }

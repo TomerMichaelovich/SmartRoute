@@ -10,6 +10,8 @@ const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_BATCH_SIZE = 100;
 /** Android notification channel for join requests and approvals - created by the app (apps/mobile/src/lib/list-push.ts). */
 const JOIN_REQUESTS_CHANNEL = "join-requests";
+/** Android notification channel for messages the team sends from the admin panel - also created by the app. */
+const ANNOUNCEMENTS_CHANNEL = "announcements";
 
 interface ExpoPushTicket {
   status: "ok" | "error";
@@ -107,13 +109,41 @@ export function notifyJoinApproved(list: ShoppingList, memberUserId: string): vo
   });
 }
 
-async function sendToTokens(tokens: string[], message: () => Record<string, unknown>): Promise<void> {
-  for (let i = 0; i < tokens.length; i += EXPO_BATCH_SIZE) {
-    await sendBatch(tokens.slice(i, i + EXPO_BATCH_SIZE), message);
-  }
+export interface AdminMessageResult {
+  /** Devices the message was handed to. */
+  devices: number;
+  /** Devices Expo accepted it for (the rest were uninstalled or failed). */
+  accepted: number;
 }
 
-async function sendBatch(tokens: string[], message: () => Record<string, unknown>): Promise<void> {
+/**
+ * A message the team writes in the admin panel (e.g. to users drifting away),
+ * shown as a phone notification on every registered device of `userIds`;
+ * tapping it opens the app. Awaited, unlike the list pushes, so the admin
+ * sees how many devices it reached.
+ */
+export async function sendAdminMessage(userIds: string[], title: string, body: string): Promise<AdminMessageResult> {
+  const tokens = await pushTokenRepository.findTokensForUsers(userIds);
+  const accepted = await sendToTokens(tokens, () => ({
+    title,
+    body,
+    data: { type: "admin-message" },
+    channelId: ANNOUNCEMENTS_CHANNEL,
+    sound: "default",
+  }));
+  return { devices: tokens.length, accepted };
+}
+
+/** Returns how many of the tokens Expo accepted the message for. */
+async function sendToTokens(tokens: string[], message: () => Record<string, unknown>): Promise<number> {
+  let accepted = 0;
+  for (let i = 0; i < tokens.length; i += EXPO_BATCH_SIZE) {
+    accepted += await sendBatch(tokens.slice(i, i + EXPO_BATCH_SIZE), message);
+  }
+  return accepted;
+}
+
+async function sendBatch(tokens: string[], message: () => Record<string, unknown>): Promise<number> {
   const res = await fetch(EXPO_PUSH_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -126,4 +156,5 @@ async function sendBatch(tokens: string[], message: () => Record<string, unknown
   const { data: tickets } = (await res.json()) as { data: ExpoPushTicket[] };
   const unregistered = tokens.filter((_, i) => tickets[i]?.details?.error === "DeviceNotRegistered");
   await pushTokenRepository.deleteTokens(unregistered);
+  return tickets.filter((t) => t.status === "ok").length;
 }

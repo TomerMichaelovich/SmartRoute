@@ -6,6 +6,10 @@ export const he = {
     loading: "טוען...",
     error: "משהו השתבש. נסו שוב.",
   },
+  // Android notification channel for messages the team sends from the admin panel.
+  announcements: {
+    channelName: "עדכונים מ-NAVIO",
+  },
   appUpdate: {
     title: "יש גרסה חדשה של NAVIO",
     body: "הגרסה שמותקנת אצלכם כבר לא נתמכת. עדכנו את האפליקציה כדי להמשיך.",
