@@ -8,6 +8,7 @@ import {
   NOTIFICATION_TITLE_MAX,
   RECENT_NOTIFICATION_DAYS,
 } from "@/src/presentation/lib/admin-notification-limits";
+import { NOTIFICATION_PRESETS } from "@/src/presentation/lib/admin-notification-presets";
 
 export interface SegmentOption {
   status: UserLifecycleStatus;
@@ -30,11 +31,27 @@ interface SegmentNotificationFormProps {
 export function SegmentNotificationForm({ segments, defaultSegment, sendNotification }: SegmentNotificationFormProps) {
   const [state, action, pending] = useActionState(sendNotification, null);
   const [segment, setSegment] = useState(defaultSegment);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [title, setTitle] = useState(NOTIFICATION_PRESETS[defaultSegment].title);
+  const [body, setBody] = useState(NOTIFICATION_PRESETS[defaultSegment].body);
   const [skipRecent, setSkipRecent] = useState(true);
   const selected = segments.find((s) => s.status === segment);
   const reachable = (selected?.reachable ?? 0) - (skipRecent ? (selected?.recentlyNotified ?? 0) : 0);
+  const preset = NOTIFICATION_PRESETS[segment];
+  const isPreset = title === preset.title && body === preset.body;
+
+  // Switching segment loads that segment's ready-made text - unless the admin
+  // already edited the current one, which is kept rather than silently lost.
+  const changeSegment = (next: UserLifecycleStatus) => {
+    if (isPreset || (!title && !body)) {
+      setTitle(NOTIFICATION_PRESETS[next].title);
+      setBody(NOTIFICATION_PRESETS[next].body);
+    }
+    setSegment(next);
+  };
+  const restorePreset = () => {
+    setTitle(preset.title);
+    setBody(preset.body);
+  };
 
   return (
     <form
@@ -51,7 +68,7 @@ export function SegmentNotificationForm({ segments, defaultSegment, sendNotifica
         <select
           name="segment"
           value={segment}
-          onChange={(e) => setSegment(e.target.value as UserLifecycleStatus)}
+          onChange={(e) => changeSegment(e.target.value as UserLifecycleStatus)}
           className="rounded-lg border border-neutral-300 p-2"
         >
           {segments.map((s) => (
@@ -80,6 +97,17 @@ export function SegmentNotificationForm({ segments, defaultSegment, sendNotifica
         לדלג על מי שקיבל התראה ב-{RECENT_NOTIFICATION_DAYS} הימים האחרונים
         {selected && selected.recentlyNotified > 0 && ` (${selected.recentlyNotified} משתמשים)`}
       </label>
+
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className={isPreset ? "text-emerald-700" : "text-neutral-500"}>
+          {isPreset ? "נוסח מוכן לקבוצה הזו - אפשר לשלוח כמו שהוא או לערוך" : "נוסח ערוך"}
+        </span>
+        {!isPreset && (
+          <button type="button" onClick={restorePreset} className="text-cyan-700 hover:underline">
+            החזר לנוסח המוכן
+          </button>
+        )}
+      </div>
 
       <label className="flex flex-col gap-1 text-sm text-neutral-600">
         כותרת
