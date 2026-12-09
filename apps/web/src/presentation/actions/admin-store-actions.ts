@@ -24,7 +24,7 @@ import {
 } from "@/src/infrastructure/container";
 import { readImageDimensions } from "@/src/infrastructure/image-dimensions";
 import type { MapChanges, MapNodePatch } from "@/src/infrastructure/repositories/interfaces/node-repository";
-import { saveUploadedImage } from "@/src/infrastructure/image-upload";
+import { mapImageExtension } from "@/src/presentation/map-image";
 import { mapVideoPathPrefix } from "@/src/presentation/map-videos";
 import { NODE_TYPE_LABELS } from "@/src/presentation/node-type-labels";
 import { requireAdmin } from "@/src/presentation/auth/admin";
@@ -406,29 +406,40 @@ export async function unmarkProductsNotSold(storeId: string, productIds: string[
 }
 
 /**
- * The manager uploads a real photo/floorplan of the store instead of building one in-app; this
- * saves the file, points the store's mapImageUrl at it, and - this is the important part - resizes
- * mapWidth/mapHeight to match the photo's own pixel aspect ratio. Node positions are stored as
- * 0-1 fractions of mapWidth/mapHeight, so changing those doesn't move any node relative to the
- * image; what it does fix is the canvas's aspect ratio matching the photo's, so the photo renders
- * at its natural proportions instead of being cropped/stretched to fit a leftover square canvas.
- * Filename is always `{storeId}.{ext}` so a re-upload overwrites the previous image rather than
- * accumulating orphaned files.
+ * The manager uploads a real photo/floorplan of the store instead of building one in-app. The
+ * browser uploads it straight to Blob (via the map-image-upload route); this points the store's
+ * mapImageUrl at it and - this is the important part - resizes mapWidth/mapHeight to match the
+ * photo's own pixel aspect ratio. Node positions are stored as 0-1 fractions of
+ * mapWidth/mapHeight, so changing those doesn't move any node relative to the image; what it does
+ * fix is the canvas's aspect ratio matching the photo's, so the photo renders at its natural
+ * proportions instead of being cropped/stretched to fit a leftover square canvas.
+ * The URL comes from the browser, so it must be this store's map-image path on our Blob store.
  */
-export async function uploadStoreImage(storeId: string, formData: FormData): Promise<void> {
+export async function setStoreMapImage(storeId: string, imageUrl: string): Promise<void> {
   await requireAdmin({ mapStore: storeId });
-  const file = formData.get("image");
-  if (!(file instanceof File)) return;
-  const saved = await saveUploadedImage("stores", storeId, file);
-  if (!saved) return;
+  const url = new URL(imageUrl);
+  const ext = mapImageExtension(storeId, url.pathname.slice(1));
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".blob.vercel-storage.com") || !ext || url.search) {
+    throw new Error("Invalid map image URL");
+  }
+  const store = await storeRepository.findById(storeId);
+  if (!store) throw new Error("Store not found");
 
-  const dimensions = readImageDimensions(saved.buffer, saved.ext);
+  // The query string skips a CDN copy of an image this upload just overwrote.
+  const response = await fetch(`${url}?v=${Date.now()}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Map image not found (${response.status})`);
+  const dimensions = readImageDimensions(Buffer.from(await response.arrayBuffer()), ext);
 
   await storeRepository.update(storeId, {
-    mapImageUrl: saved.url,
+    mapImageUrl: url.toString(),
     updatedAt: new Date().toISOString(),
     ...(dimensions ? { mapWidth: dimensions.width, mapHeight: dimensions.height } : {}),
   });
+
+  // A new image in another format lands at another path; the old one would be an orphan.
+  if (store.mapImageUrl && store.mapImageUrl !== url.toString()) {
+    await del(store.mapImageUrl).catch(() => {});
+  }
 
   revalidatePath(`/admin/stores/${storeId}`);
 }

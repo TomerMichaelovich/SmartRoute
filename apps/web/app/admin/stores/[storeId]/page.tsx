@@ -35,7 +35,7 @@ import {
   updateStore,
   unmarkProductsNotSold,
   updateFootstepScale,
-  uploadStoreImage,
+  setStoreMapImage,
 } from "@/src/presentation/actions/admin-store-actions";
 import { setProductsShelfGroup } from "@/src/presentation/actions/admin-product-actions";
 import { requireAdminPage } from "@/src/presentation/auth/admin";
@@ -110,7 +110,7 @@ export default async function AdminStoreDetailPage({
     );
   const boundUpdateStore = updateStore.bind(null, storeId);
   const boundCreateNode = createNode.bind(null, storeId);
-  const boundUploadStoreImage = uploadStoreImage.bind(null, storeId);
+  const boundSetStoreMapImage = setStoreMapImage.bind(null, storeId);
   const mapImageUrl = store.mapImageUrl ? `${store.mapImageUrl}?v=${encodeURIComponent(store.updatedAt)}` : "";
 
   return (
@@ -179,7 +179,7 @@ export default async function AdminStoreDetailPage({
         removeProductsFromNode={removeProductsFromNode}
         markProductsNotSold={markProductsNotSold}
         setProductsShelfGroup={setProductsShelfGroup}
-        uploadStoreImage={boundUploadStoreImage}
+        setStoreMapImage={boundSetStoreMapImage}
         videos={videos}
         addMapVideo={addMapVideo.bind(null, storeId)}
         deleteMapVideo={deleteMapVideo.bind(null, storeId)}

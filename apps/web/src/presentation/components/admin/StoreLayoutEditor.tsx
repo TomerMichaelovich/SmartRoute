@@ -59,6 +59,7 @@ import type { StoreMapVideo } from "@/src/infrastructure/repositories/interfaces
 import { ProductAutocomplete } from "./ProductAutocomplete";
 import { AliasPlacePanel } from "./AliasPlacePanel";
 import { type ShelfGroupOption, ShelfGroupPanel } from "./ShelfGroupPanel";
+import { MapImageUploadButton } from "./MapImageUploadButton";
 import { MapVideoPlayer, MapVideoUploadPopup } from "./MapVideoPanels";
 
 interface StoreLayoutEditorProps {
@@ -100,7 +101,7 @@ interface StoreLayoutEditorProps {
   removeProductsFromNode: (storeId: string, nodeId: string, productIds: string[]) => Promise<void>;
   markProductsNotSold: (storeId: string, productIds: string[]) => Promise<void>;
   setProductsShelfGroup: (productIds: string[], groupId: string) => Promise<void>;
-  uploadStoreImage: (formData: FormData) => Promise<void>;
+  setStoreMapImage: (imageUrl: string) => Promise<void>;
   /** Videos of store areas pinned on the map - admin reference only, never part of the route graph. */
   videos: StoreMapVideo[];
   addMapVideo: (video: { videoUrl: string; title: string; x: number; y: number }) => Promise<void>;
@@ -356,7 +357,7 @@ export function StoreLayoutEditor({
   removeProductsFromNode,
   markProductsNotSold,
   setProductsShelfGroup,
-  uploadStoreImage,
+  setStoreMapImage,
   videos,
   addMapVideo,
   deleteMapVideo,
@@ -1696,21 +1697,7 @@ export function StoreLayoutEditor({
           >
             {waypointToolsOpen ? "סגירת עריכת נקודות הליכה" : "עריכת נקודות הליכה"}
           </button>
-          <form
-            action={uploadStoreImage}
-            className="flex items-center gap-2 rounded-full border border-neutral-300 bg-white ps-1 pe-3 py-1"
-          >
-            <input
-              type="file"
-              name="image"
-              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-              required
-              className="w-40 text-xs text-neutral-600 file:me-2 file:rounded-full file:border-0 file:bg-neutral-100 file:px-2 file:py-1 file:text-xs"
-            />
-            <button type="submit" className="text-sm font-medium text-cyan-700 hover:underline">
-              {mapImageUrl ? "החלף תמונה" : "העלה תמונת מפה"}
-            </button>
-          </form>
+          <MapImageUploadButton storeId={storeId} hasImage={!!mapImageUrl} setStoreMapImage={setStoreMapImage} />
         </div>
       </div>
       {/* Floats over the page, so the map doesn't shift under the cursor when it appears. */}
