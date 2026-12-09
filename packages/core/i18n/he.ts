@@ -340,7 +340,14 @@ export const he = {
         body(requesterName: string, listName: string): string {
           return `${requesterName} רוצה להצטרף ל"${listName}". הקישו כדי לאשר.`;
         },
-        channelName: "בקשות הצטרפות לרשימות",
+        channelName: "הצטרפות לרשימות",
+      },
+      // Phone notification the requester gets once the owner approves them.
+      joinApprovedPush: {
+        title: "הבקשה שלך אושרה",
+        body(listName: string): string {
+          return `הצטרפת לרשימה "${listName}". הקישו כדי לפתוח אותה.`;
+        },
       },
     },
     claim: {

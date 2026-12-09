@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { I18nManager, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { JoinRequestNotificationOpener } from "@/components/JoinRequestNotificationOpener";
+import { ListNotificationOpener } from "@/components/ListNotificationOpener";
 import { PendingInviteResume } from "@/components/PendingInviteResume";
 import { TermsGate } from "@/components/TermsGate";
 import { UpdateRequiredGate } from "@/components/UpdateRequiredGate";
@@ -48,7 +48,7 @@ export default function RootLayout() {
             <Stack screenOptions={{ headerShown: false }} />
             {/* Inside the gate: a blocked old version has no navigator to open links into. */}
             <PendingInviteResume />
-            <JoinRequestNotificationOpener />
+            <ListNotificationOpener />
             <TermsGate />
           </UpdateRequiredGate>
         </SafeAreaView>

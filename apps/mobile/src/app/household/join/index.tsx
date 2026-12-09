@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { useAuth } from "@/lib/auth-context";
+import { requestNotificationPermission } from "@/lib/list-push";
 import { clearPendingInvite } from "@/lib/pending-invite";
 
 // Invite codes are 8 characters (list share codes are 6).
@@ -77,6 +78,8 @@ export default function HouseholdJoinScreen() {
     const data: { status: string } = await res.json();
     const listName = "listName" in preview ? preview.listName : "";
     setPreview(data.status === "already_member" ? { status: "already_member", listName } : { status: "requested", listName });
+    // So the phone can say when the owner approves.
+    if (data.status !== "already_member") await requestNotificationPermission();
   }
 
   return (

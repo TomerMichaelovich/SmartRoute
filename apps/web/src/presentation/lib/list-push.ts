@@ -8,7 +8,7 @@ import { householdRepository, pushTokenRepository } from "@/src/infrastructure/c
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 /** Expo accepts at most 100 messages per request. */
 const EXPO_BATCH_SIZE = 100;
-/** Android notification channel for join requests - created by the app (apps/mobile/src/lib/list-push.ts). */
+/** Android notification channel for join requests and approvals - created by the app (apps/mobile/src/lib/list-push.ts). */
 const JOIN_REQUESTS_CHANNEL = "join-requests";
 
 interface ExpoPushTicket {
@@ -77,6 +77,32 @@ export function notifyJoinRequested(list: ShoppingList, requester: User): void {
       }));
     } catch (error) {
       console.error("[list-push] failed to notify the list owner of a join request", error);
+    }
+  });
+}
+
+/**
+ * After the owner approves a join request, tells the new member's phone;
+ * tapping it opens the list. Runs after the response is sent and never fails
+ * the request.
+ */
+export function notifyJoinApproved(list: ShoppingList, memberUserId: string): void {
+  if (!list.shareCode) return;
+  const shareCode = list.shareCode;
+  const listName = list.name ?? he.myList.defaultName();
+
+  after(async () => {
+    try {
+      const tokens = await pushTokenRepository.findTokensForUsers([memberUserId]);
+      await sendToTokens(tokens, () => ({
+        title: he.myList.sharing.joinApprovedPush.title,
+        body: he.myList.sharing.joinApprovedPush.body(listName),
+        data: { type: "join-approved", shareCode },
+        channelId: JOIN_REQUESTS_CHANNEL,
+        sound: "default",
+      }));
+    } catch (error) {
+      console.error("[list-push] failed to notify an approved member", error);
     }
   });
 }

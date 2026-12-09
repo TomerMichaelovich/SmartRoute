@@ -15,13 +15,17 @@ import { updateMyListWidget } from "@/widgets/refresh-my-list-widget";
  * widget - within seconds, even with the app closed, instead of Android's
  * ~30-minute widget refresh. Nothing is shown to the user for those.
  *
- * The one visible notification: when someone asks to join a list, its owner
- * gets a "join request" notification (server: notifyJoinRequested); tapping it
- * opens the list's sharing panel (JoinRequestNotificationOpener). Android only.
+ * The visible ones: when someone asks to join a list, its owner gets a "join
+ * request" notification (server: notifyJoinRequested) that opens the list's
+ * sharing panel; once approved, the requester gets a "you're in" one
+ * (notifyJoinApproved) that opens the list. Taps: ListNotificationOpener.
+ * Android only.
  */
 const LIST_PUSH_TASK = "navio-list-changed-push";
 /** Must match JOIN_REQUESTS_CHANNEL in apps/web's list-push.ts. */
 const JOIN_REQUESTS_CHANNEL = "join-requests";
+/** Push types that show a notification; the rest are silent widget refreshes. */
+const VISIBLE_TYPES = new Set(["join-requested", "join-approved"]);
 const PERMISSION_ASKED_KEY = "navio:notificationPermissionAsked";
 
 export interface ListPushPayload {
@@ -60,15 +64,15 @@ export function registerListPushTask(): void {
 }
 
 /**
- * Also called from index.tsx: lets a join request show while the app is open
- * (Android hides notifications in the foreground by default), and creates the
- * channel join requests are posted to, so they pop up with sound.
+ * Also called from index.tsx: lets join requests/approvals show while the app
+ * is open (Android hides notifications in the foreground by default), and
+ * creates the channel they're posted to, so they pop up with sound.
  */
 export function registerJoinRequestNotifications(): void {
   if (Platform.OS !== "android") return;
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
-      const show = parsePayload(notification.request.content.data ?? {}).type === "join-requested";
+      const show = VISIBLE_TYPES.has(parsePayload(notification.request.content.data ?? {}).type ?? "");
       return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
     },
   });
@@ -82,7 +86,7 @@ export function registerJoinRequestNotifications(): void {
 
 /**
  * Asks for permission to show notifications (Android 13+ needs it), so a list
- * owner hears about join requests. `once` = ask at most once from this call
+ * owner hears about join requests and a requester hears they were approved. `once` = ask at most once from this call
  * site's context (the home screen), so the app doesn't nag on every visit;
  * Android itself stops showing the prompt after the user declines twice.
  */
