@@ -10,7 +10,7 @@ export async function clearLocalUserData(): Promise<void> {
   try {
     const keys = await AsyncStorage.getAllKeys();
     const toRemove = keys.filter(
-      (key) => key === "smartroute:myListCode" || key.startsWith("smartroute:route:"),
+      (key) => key === "smartroute:myListCode" || key === "smartroute:listOrder" || key.startsWith("smartroute:route:"),
     );
     if (toRemove.length > 0) await AsyncStorage.multiRemove(toRemove);
   } catch {

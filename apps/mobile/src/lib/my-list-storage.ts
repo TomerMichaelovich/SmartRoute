@@ -25,3 +25,25 @@ export async function clearMyListCode(): Promise<void> {
     // Best-effort, see setMyListCode.
   }
 }
+
+// The order the user dragged their home-screen lists into (list ids). Kept on
+// the device: it's a personal view preference, even for lists shared with others.
+const LIST_ORDER_STORAGE_KEY = "smartroute:listOrder";
+
+export async function getListOrder(): Promise<string[]> {
+  try {
+    const raw = await AsyncStorage.getItem(LIST_ORDER_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function setListOrder(ids: string[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(LIST_ORDER_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Best-effort - the lists just fall back to their default order.
+  }
+}

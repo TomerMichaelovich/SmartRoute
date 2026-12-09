@@ -258,14 +258,6 @@ export const he = {
       addProductPlaceholder: "הוסיפו מוצר…",
       // Buttons under the field while typing ("קולה": בקבוק, פחית, שישייה). Optional.
       kindsHint: "איזה?",
-      didYouMean: {
-        title: "האם התכוונתם ל...?",
-        typed(text: string): string {
-          return `כתבתם: "${text}"`;
-        },
-        keepAsTyped: "להוסיף כמו שכתבתי",
-        backToEdit: "חזרה לעריכה",
-      },
       menuAccessibilityLabel: "אפשרויות הרשימה",
       emptyListHint: "הוסיפו מוצרים כדי לצאת לקנות",
       noActiveList: "אין רשימה פעילה",
@@ -301,6 +293,7 @@ export const he = {
       delete: "מחיקה",
       deleteConfirm: "למחוק את הרשימה? אפשר יהיה לשחזר רק דרך פנייה אלינו.",
       newList: "רשימה חדשה",
+      reorderHint: "לחיצה ארוכה וגרירה משנות את סדר הרשימות",
       open: "פתיחה",
       itemCount(n: number): string {
         if (n === 0) return "רשימה ריקה";

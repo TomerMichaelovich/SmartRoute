@@ -1,27 +1,25 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { itemDisplay } from "@smartroute/core/application/shopping-list/item-display";
 import { normalizeHebrewText } from "@smartroute/core/application/classification/normalize-hebrew-text";
 import { resolveBeforeBranch } from "@smartroute/core/application/classification/resolve-before-branch";
-import { suggestBeforeAdding } from "@smartroute/core/application/classification/suggest-before-adding";
 import type { LineKind } from "@smartroute/core/application/routing/product-kind";
 import { normalizeShareCode } from "@smartroute/core/application/shopping-list/generate-share-code";
 import type { Product } from "@smartroute/core/domain/entities/product";
 import type { ShoppingList } from "@smartroute/core/domain/entities/shopping-list";
 import { he } from "@smartroute/core/i18n/he";
 import { apiFetch } from "@/lib/api";
-import { isKnownLine } from "@/lib/known-line";
 import { Button } from "@/components/Button";
-import { DidYouMeanModal } from "@/components/DidYouMeanModal";
 import { PhotoListModal, type PhotoListStage } from "@/components/PhotoListModal";
 import { RenameListModal } from "@/components/RenameListModal";
+import { ReorderableChips } from "@/components/ReorderableChips";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { CATEGORY_ICON, COLLAPSED_ITEM_COUNT } from "@/lib/list-widget-shared";
 import { ListPhotoError, pickListPhoto, recognizeListPhoto } from "@/lib/list-photo";
-import { clearMyListCode, getMyListCode, setMyListCode } from "@/lib/my-list-storage";
+import { clearMyListCode, getListOrder, getMyListCode, setListOrder, setMyListCode } from "@/lib/my-list-storage";
 import { useLineKinds } from "@/lib/use-line-kinds";
 import { refreshMyListWidget } from "@/widgets/refresh-my-list-widget";
 
@@ -37,7 +35,7 @@ function MoreIcon() {
 
 function MicIcon() {
   return (
-    <Svg viewBox="0 0 24 24" width={20} height={20} fill="none" stroke={COLORS.white} strokeWidth={2}>
+    <Svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke={COLORS.cyan700} strokeWidth={2}>
       <Path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Z" strokeLinejoin="round" />
       <Path d="M6 11a6 6 0 0 0 12 0M12 17v3" strokeLinecap="round" />
     </Svg>
@@ -54,7 +52,7 @@ function CheckIcon() {
 
 function CameraIcon() {
   return (
-    <Svg viewBox="0 0 24 24" width={20} height={20} fill="none" stroke={COLORS.white} strokeWidth={2}>
+    <Svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke={COLORS.cyan700} strokeWidth={2}>
       <Path
         d="M4 8a2 2 0 0 1 2-2h1.5l1-1.5h7l1 1.5H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"
         strokeLinejoin="round"
@@ -64,17 +62,19 @@ function CameraIcon() {
   );
 }
 
-function PinIcon({ color }: { color: string }) {
+/** A pinned list - the same glyph on the list chips and the card's pin toggle. */
+function PinIcon({ color, size = 17 }: { color: string; size?: number }) {
   return (
-    <Svg viewBox="0 0 24 24" width={17} height={17} fill={color}>
+    <Svg viewBox="0 0 24 24" width={size} height={size} fill={color}>
       <Path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z" />
     </Svg>
   );
 }
 
-function PeopleIcon({ color }: { color: string }) {
+/** A list shared with other people. */
+function PeopleIcon({ color, size = 18 }: { color: string; size?: number }) {
   return (
-    <Svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke={color} strokeWidth={2}>
+    <Svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke={color} strokeWidth={2}>
       <Circle cx={9} cy={8} r={3.5} />
       <Path d="M2.5 20a6.5 6.5 0 0 1 13 0" strokeLinecap="round" />
       <Path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6" strokeLinecap="round" />
@@ -145,20 +145,27 @@ export function HomeListWidget({
   const [awaitingApproval, setAwaitingApproval] = useState(0);
   const [addText, setAddText] = useState("");
   const addTextKinds = useLineKinds(addText);
-  const [didYouMean, setDidYouMean] = useState<{ typed: string; suggestions: Product[] } | null>(null);
-  const addInputRef = useRef<TextInput>(null);
   const [photoStage, setPhotoStage] = useState<PhotoListStage | null>(null);
   const [photoText, setPhotoText] = useState("");
   const [photoAdding, setPhotoAdding] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const lastMineSignature = useRef("");
 
-  // Pinned lists first, then oldest first, so chips keep their place instead of
-  // jumping around every time a list is edited. Keeps the stored selection while
-  // it's still open.
+  // In the order the user dragged them into; lists they haven't placed yet
+  // (new ones) follow - pinned first, then oldest first - so chips keep their
+  // place instead of jumping around every time a list is edited. Keeps the
+  // stored selection while it's still open.
   const applyMine = useCallback(async (data: MineResponse, storedCode: string | null) => {
+    const savedOrder = await getListOrder();
+    const rank = (l: ShoppingList) => {
+      const i = savedOrder.indexOf(l.id);
+      return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    };
     const open = (data.lists ?? (data.list ? [data.list] : [])).sort(
-      (a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) || a.createdAt.localeCompare(b.createdAt),
+      (a, b) =>
+        rank(a) - rank(b) ||
+        Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) ||
+        a.createdAt.localeCompare(b.createdAt),
     );
     const selected =
       open.find((l) => l.shareCode === storedCode) ??
@@ -307,6 +314,11 @@ export function HomeListWidget({
     }
   }
 
+  function handleReorder(ids: string[]) {
+    setLists((prev) => ids.map((id) => prev.find((l) => l.id === id)).filter((l): l is ShoppingList => l !== undefined));
+    void setListOrder(ids);
+  }
+
   async function selectList(list: ShoppingList) {
     if (!list.shareCode || list.shareCode === selectedCode) return;
     setSelectedCode(list.shareCode);
@@ -319,27 +331,11 @@ export function HomeListWidget({
     if (selected?.shareCode) router.push(`/my-list/${selected.shareCode}`);
   }
 
-  // A typo or an unclear name gets a "did you mean...?" first; anything that
-  // clearly matches a product (or resembles nothing at all) goes straight in.
-  async function handleSubmitAdd() {
+  // The line goes in exactly as typed - no "did you mean...?" in between.
+  function handleSubmitAdd() {
     const rawText = addText.trim();
     if (!rawText || !selected?.shareCode) return;
-    const suggestions = (await suggestBeforeAdding(rawText, products, isKnownLine))
-      .map((s) => productById.get(s.productId))
-      .filter((p): p is Product => p !== undefined);
-    if (suggestions.length === 0) {
-      void addItem(rawText);
-      return;
-    }
-    Keyboard.dismiss();
-    setDidYouMean({ typed: rawText, suggestions });
-  }
-
-  function resolveDidYouMean(rawText: string | null) {
-    setDidYouMean(null);
-    if (rawText) void addItem(rawText);
-    // Back to typing either way - the next item, or fixing this one.
-    setTimeout(() => addInputRef.current?.focus(), 250);
+    void addItem(rawText);
   }
 
   // Adds straight from the home card. The item shows at once (unclassified,
@@ -647,38 +643,31 @@ export function HomeListWidget({
     <View style={styles.section}>
       {loggedIn && (
         <>
-          <Text style={styles.sectionTitle}>{he.home.myLists}</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsRow}
-            style={styles.chipsScroll}
-          >
-            {lists.map((list) => {
-              const isSelected = list.shareCode === selected.shareCode;
-              return (
-                <Pressable
-                  key={list.id}
-                  onPress={() => selectList(list)}
-                  style={[styles.chip, isSelected && styles.chipSelected]}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  <Text style={[styles.chipText, isSelected && styles.chipTextSelected]} numberOfLines={1}>
-                    {list.isPinned ? "📌 " : ""}
-                    {(sharing[list.id]?.memberCount ?? 1) > 1 ? `👥 ${listDisplayName(list)}` : listDisplayName(list)}
-                  </Text>
-                </Pressable>
-              );
-            })}
+          {/* "New list" sits by the title, so it stays in view however many lists there are. */}
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>{he.home.myLists}</Text>
             <Pressable
               onPress={() => router.push("/list/new")}
-              style={[styles.chip, styles.chipNew]}
+              style={styles.newListButton}
+              hitSlop={6}
               accessibilityRole="button"
             >
-              <Text style={styles.chipNewText}>{`+ ${he.myList.manage.newList}`}</Text>
+              <Text style={styles.newListPlus}>+</Text>
+              <Text style={styles.newListText}>{he.myList.manage.newList}</Text>
             </Pressable>
-          </ScrollView>
+          </View>
+          <ReorderableChips
+            chips={lists.map((list) => ({
+              id: list.id,
+              label: `${list.isPinned ? "📌 " : ""}${(sharing[list.id]?.memberCount ?? 1) > 1 ? "👥 " : ""}${listDisplayName(list)}`,
+              selected: list.shareCode === selected.shareCode,
+            }))}
+            onPress={(id) => {
+              const list = lists.find((l) => l.id === id);
+              if (list) void selectList(list);
+            }}
+            onReorder={handleReorder}
+          />
         </>
       )}
 
@@ -717,7 +706,7 @@ export function HomeListWidget({
                   accessibilityState={{ selected: Boolean(selected.isPinned) }}
                   accessibilityLabel={selected.isPinned ? he.myList.manage.unpin : he.myList.manage.pin}
                 >
-                  <PinIcon color={selected.isPinned ? COLORS.white : COLORS.cyan700} />
+                  <PinIcon color={selected.isPinned ? COLORS.cyan700 : COLORS.neutral500} size={15} />
                   <Text style={[styles.pinButtonText, selected.isPinned && styles.pinButtonTextActive]}>
                     {selected.isPinned ? he.myList.manage.pinned : he.myList.manage.pinShort}
                   </Text>
@@ -748,7 +737,6 @@ export function HomeListWidget({
           <View style={styles.addField}>
             <Text style={styles.addFieldPlus}>+</Text>
             <TextInput
-              ref={addInputRef}
               value={addText}
               onChangeText={setAddText}
               onSubmitEditing={handleSubmitAdd}
@@ -871,14 +859,6 @@ export function HomeListWidget({
         onClose={() => setPhotoStage(null)}
       />
 
-      <DidYouMeanModal
-        typedText={didYouMean?.typed ?? null}
-        suggestions={didYouMean?.suggestions ?? []}
-        onPick={(product) => resolveDidYouMean(product.canonicalName)}
-        onKeepAsTyped={() => resolveDidYouMean(didYouMean?.typed ?? null)}
-        onBackToEdit={() => resolveDidYouMean(null)}
-      />
-
       <RenameListModal
         visible={renaming}
         initialName={selected.name ?? ""}
@@ -896,44 +876,41 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontFamily: FONTS.semiBold,
-    color: COLORS.neutral700,
+    fontSize: 16,
+    fontFamily: FONTS.bold,
+    color: COLORS.neutral900,
   },
-  chipsScroll: {
-    flexGrow: 0,
-  },
-  chipsRow: {
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
-    paddingVertical: 2,
   },
-  chip: {
-    maxWidth: 180,
+  newListButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: COLORS.neutral200,
     backgroundColor: COLORS.white,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingStart: 6,
+    paddingEnd: 12,
+    paddingVertical: 4,
   },
-  chipSelected: {
+  newListPlus: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    overflow: "hidden",
     backgroundColor: COLORS.cyan600,
-    borderColor: COLORS.cyan600,
-  },
-  chipText: {
-    fontSize: 14,
-    fontFamily: FONTS.semiBold,
-    color: COLORS.neutral700,
-  },
-  chipTextSelected: {
     color: COLORS.white,
+    fontSize: 16,
+    lineHeight: 22,
+    textAlign: "center",
+    fontFamily: FONTS.semiBold,
   },
-  chipNew: {
-    borderStyle: "dashed",
-    borderColor: COLORS.cyan600,
-    backgroundColor: "transparent",
-  },
-  chipNewText: {
+  newListText: {
     fontSize: 14,
     fontFamily: FONTS.semiBold,
     color: COLORS.cyan700,
@@ -1025,20 +1002,21 @@ const styles = StyleSheet.create({
     gap: 4,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: COLORS.cyan500,
+    borderColor: COLORS.neutral200,
     paddingHorizontal: 10,
   },
+  // Tonal, not solid: on the card only "go shopping" is a filled button.
   pinButtonActive: {
-    backgroundColor: COLORS.cyan600,
-    borderColor: COLORS.cyan600,
+    backgroundColor: COLORS.cyan50,
+    borderColor: COLORS.cyan50,
   },
   pinButtonText: {
     fontSize: 13,
     fontFamily: FONTS.semiBold,
-    color: COLORS.cyan700,
+    color: COLORS.neutral600,
   },
   pinButtonTextActive: {
-    color: COLORS.white,
+    color: COLORS.cyan700,
   },
   peopleCount: {
     fontSize: 13,
@@ -1136,11 +1114,12 @@ const styles = StyleSheet.create({
     color: COLORS.neutral900,
     textAlign: "right",
   },
+  // Same height and corner as the field beside them, so the row reads as one control.
   micButton: {
     width: 48,
     height: 48,
-    borderRadius: 24,
-    backgroundColor: COLORS.cyan600,
+    borderRadius: 12,
+    backgroundColor: COLORS.cyan50,
     alignItems: "center",
     justifyContent: "center",
   },
