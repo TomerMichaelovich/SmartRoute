@@ -18,6 +18,7 @@ import { ReorderableChips } from "@/components/ReorderableChips";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { CATEGORY_ICON, COLLAPSED_ITEM_COUNT } from "@/lib/list-widget-shared";
+import { requestNotificationPermission } from "@/lib/list-push";
 import { ListPhotoError, pickListPhoto, recognizeListPhoto } from "@/lib/list-photo";
 import { clearMyListCode, getListOrder, getMyListCode, setListOrder, setMyListCode } from "@/lib/my-list-storage";
 import { useLineKinds } from "@/lib/use-line-kinds";
@@ -265,6 +266,14 @@ export function HomeListWidget({
       return () => clearInterval(interval);
     }, [hasShared, applyMine]),
   );
+
+  // Owners of lists that were already shared before join-request
+  // notifications existed: ask once for the permission to show them.
+  const ownsSharedList =
+    loggedIn && Object.values(sharing).some((s) => s.role === "owner" && (s.memberCount > 1 || s.pendingCount > 0));
+  useEffect(() => {
+    if (ownsSharedList) void requestNotificationPermission({ once: true });
+  }, [ownsSharedList]);
 
   useEffect(() => {
     if (checked) onHasListChange?.(Boolean(selected));

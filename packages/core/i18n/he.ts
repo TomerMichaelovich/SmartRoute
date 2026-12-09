@@ -334,6 +334,14 @@ export const he = {
       memberCount(n: number): string {
         return n === 1 ? "רק אתם" : `${n} משתתפים`;
       },
+      // Phone notification the list's owner gets when someone asks to join.
+      joinRequestPush: {
+        title: "בקשת הצטרפות לרשימה",
+        body(requesterName: string, listName: string): string {
+          return `${requesterName} רוצה להצטרף ל"${listName}". הקישו כדי לאשר.`;
+        },
+        channelName: "בקשות הצטרפות לרשימות",
+      },
     },
     claim: {
       claimedTitle: "הרשימה נשמרה לחשבון שלך",

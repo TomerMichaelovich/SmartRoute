@@ -1,7 +1,9 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
+import { he } from "@smartroute/core/i18n/he";
 import { apiFetch } from "@/lib/api";
 import { getMyListCode } from "@/lib/my-list-storage";
 import { updateMyListWidget } from "@/widgets/refresh-my-list-widget";
@@ -11,28 +13,34 @@ import { updateMyListWidget } from "@/widgets/refresh-my-list-widget";
  * shared list, the server (apps/web's list-push.ts) sends this device a silent
  * data-only push; the background task below then refreshes the home-screen
  * widget - within seconds, even with the app closed, instead of Android's
- * ~30-minute widget refresh. Nothing is ever shown to the user, so no
- * notification permission is requested. Android only (the widget is too).
+ * ~30-minute widget refresh. Nothing is shown to the user for those.
+ *
+ * The one visible notification: when someone asks to join a list, its owner
+ * gets a "join request" notification (server: notifyJoinRequested); tapping it
+ * opens the list's sharing panel (JoinRequestNotificationOpener). Android only.
  */
 const LIST_PUSH_TASK = "navio-list-changed-push";
+/** Must match JOIN_REQUESTS_CHANNEL in apps/web's list-push.ts. */
+const JOIN_REQUESTS_CHANNEL = "join-requests";
+const PERMISSION_ASKED_KEY = "navio:notificationPermissionAsked";
 
-interface ListChangedPayload {
+export interface ListPushPayload {
   type?: string;
   shareCode?: string;
 }
 
 /** Expo delivers the push's `data` as a JSON string under one of these keys depending on app state. */
-function parsePayload(data: Record<string, unknown>): ListChangedPayload {
+export function parsePayload(data: Record<string, unknown>): ListPushPayload {
   for (const key of ["dataString", "body"]) {
     const raw = data[key];
     if (typeof raw !== "string") continue;
     try {
-      return JSON.parse(raw) as ListChangedPayload;
+      return JSON.parse(raw) as ListPushPayload;
     } catch {
       // Not JSON - try the next key.
     }
   }
-  return data as ListChangedPayload;
+  return data as ListPushPayload;
 }
 
 /** Must run at module scope of the entry file (index.tsx), so it's defined when Android starts the app headless. */
@@ -49,6 +57,48 @@ export function registerListPushTask(): void {
   Notifications.registerTaskAsync(LIST_PUSH_TASK).catch((error) => {
     console.warn("[list-push] failed to register the background task", error);
   });
+}
+
+/**
+ * Also called from index.tsx: lets a join request show while the app is open
+ * (Android hides notifications in the foreground by default), and creates the
+ * channel join requests are posted to, so they pop up with sound.
+ */
+export function registerJoinRequestNotifications(): void {
+  if (Platform.OS !== "android") return;
+  Notifications.setNotificationHandler({
+    handleNotification: async (notification) => {
+      const show = parsePayload(notification.request.content.data ?? {}).type === "join-requested";
+      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+    },
+  });
+  Notifications.setNotificationChannelAsync(JOIN_REQUESTS_CHANNEL, {
+    name: he.myList.sharing.joinRequestPush.channelName,
+    importance: Notifications.AndroidImportance.HIGH,
+  }).catch((error) => {
+    console.warn("[list-push] failed to create the join-requests channel", error);
+  });
+}
+
+/**
+ * Asks for permission to show notifications (Android 13+ needs it), so a list
+ * owner hears about join requests. `once` = ask at most once from this call
+ * site's context (the home screen), so the app doesn't nag on every visit;
+ * Android itself stops showing the prompt after the user declines twice.
+ */
+export async function requestNotificationPermission({ once = false } = {}): Promise<void> {
+  if (Platform.OS !== "android") return;
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted || !current.canAskAgain) return;
+    if (once) {
+      if (await AsyncStorage.getItem(PERMISSION_ASKED_KEY)) return;
+      await AsyncStorage.setItem(PERMISSION_ASKED_KEY, "1");
+    }
+    await Notifications.requestPermissionsAsync();
+  } catch (error) {
+    console.warn("[list-push] notification permission request failed", error);
+  }
 }
 
 async function getPushToken(): Promise<string | null> {

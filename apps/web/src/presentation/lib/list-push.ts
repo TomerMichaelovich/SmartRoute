@@ -1,11 +1,15 @@
 import "server-only";
 import { after } from "next/server";
 import type { ShoppingList } from "@smartroute/core/domain/entities/shopping-list";
+import type { User } from "@smartroute/core/domain/entities/user";
+import { he } from "@smartroute/core/i18n/he";
 import { householdRepository, pushTokenRepository } from "@/src/infrastructure/container";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 /** Expo accepts at most 100 messages per request. */
 const EXPO_BATCH_SIZE = 100;
+/** Android notification channel for join requests - created by the app (apps/mobile/src/lib/list-push.ts). */
+const JOIN_REQUESTS_CHANNEL = "join-requests";
 
 interface ExpoPushTicket {
   status: "ok" | "error";
@@ -33,30 +37,63 @@ export function notifyListChanged(list: ShoppingList, actorUserId: string | unde
       if (actorUserId) userIds.delete(actorUserId);
 
       const tokens = await pushTokenRepository.findTokensForUsers([...userIds]);
-      for (let i = 0; i < tokens.length; i += EXPO_BATCH_SIZE) {
-        await sendBatch(tokens.slice(i, i + EXPO_BATCH_SIZE), shareCode);
-      }
+      // No title/body = a headless background notification: nothing is shown, the
+      // app's background task runs instead.
+      await sendToTokens(tokens, () => ({ data: { type: "list-changed", shareCode }, _contentAvailable: true }));
     } catch (error) {
       console.error("[list-push] failed to notify list participants", error);
     }
   });
 }
 
-async function sendBatch(tokens: string[], shareCode: string): Promise<void> {
+/**
+ * After someone asks to join a shared list, shows its owner a phone
+ * notification; tapping it opens the list's sharing panel, where the request
+ * is approved. Runs after the response is sent and never fails the request.
+ */
+export function notifyJoinRequested(list: ShoppingList, requester: User): void {
+  if (!list.householdId || !list.shareCode) return;
+  const householdId = list.householdId;
+  const shareCode = list.shareCode;
+  const listName = list.name ?? he.myList.defaultName();
+
+  after(async () => {
+    try {
+      // The group's "owner" role also covers legacy ownerless household lists.
+      const members = await householdRepository.listMembers(householdId);
+      const ownerIds = new Set(
+        members.filter((m) => m.role === "owner" && m.status === "active").map((m) => m.userId),
+      );
+      if (list.ownerUserId) ownerIds.add(list.ownerUserId);
+      ownerIds.delete(requester.id);
+
+      const tokens = await pushTokenRepository.findTokensForUsers([...ownerIds]);
+      await sendToTokens(tokens, () => ({
+        title: he.myList.sharing.joinRequestPush.title,
+        body: he.myList.sharing.joinRequestPush.body(requester.displayName, listName),
+        data: { type: "join-requested", shareCode },
+        channelId: JOIN_REQUESTS_CHANNEL,
+        sound: "default",
+      }));
+    } catch (error) {
+      console.error("[list-push] failed to notify the list owner of a join request", error);
+    }
+  });
+}
+
+async function sendToTokens(tokens: string[], message: () => Record<string, unknown>): Promise<void> {
+  for (let i = 0; i < tokens.length; i += EXPO_BATCH_SIZE) {
+    await sendBatch(tokens.slice(i, i + EXPO_BATCH_SIZE), message);
+  }
+}
+
+async function sendBatch(tokens: string[], message: () => Record<string, unknown>): Promise<void> {
   const res = await fetch(EXPO_PUSH_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    // No title/body = a headless background notification: nothing is shown, the
-    // app's background task runs instead. High priority so Android delivers it
-    // promptly instead of batching it until the device next wakes up.
-    body: JSON.stringify(
-      tokens.map((to) => ({
-        to,
-        data: { type: "list-changed", shareCode },
-        priority: "high",
-        _contentAvailable: true,
-      })),
-    ),
+    // High priority so Android delivers it promptly instead of batching it
+    // until the device next wakes up.
+    body: JSON.stringify(tokens.map((to) => ({ to, priority: "high", ...message() }))),
   });
   if (!res.ok) throw new Error(`Expo push HTTP ${res.status}`);
 

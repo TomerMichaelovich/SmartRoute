@@ -11,6 +11,7 @@ import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { useAuth } from "@/lib/auth-context";
 import { shareInvite } from "@/lib/list-invite";
+import { requestNotificationPermission } from "@/lib/list-push";
 import { clearMyListCode, getMyListCode } from "@/lib/my-list-storage";
 import { refreshMyListWidget } from "@/widgets/refresh-my-list-widget";
 
@@ -84,6 +85,8 @@ export function ListSharingPanel({ code, showIntro = false }: ListSharingPanelPr
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { invite }: { invite: HouseholdInvite } = await res.json();
       await shareInvite(user?.displayName ?? "", listName, invite.code);
+      // Whoever opens the link asks to join - let the owner's phone tell them.
+      await requestNotificationPermission();
     } catch {
       Alert.alert(he.common.error);
     } finally {

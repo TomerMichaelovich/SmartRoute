@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { householdRepository, shoppingListRepository } from "@/src/infrastructure/container";
 import { getCurrentUser } from "@/src/presentation/auth/dal";
+import { notifyJoinRequested } from "@/src/presentation/lib/list-push";
 
 const bodySchema = z.object({ code: z.string().trim().min(1) });
 
@@ -36,5 +37,7 @@ export async function POST(request: Request) {
   }
 
   await householdRepository.addPendingMember(invite.householdId, user.id);
+  // Only a new request pings the owner's phone - tapping the link again doesn't.
+  if (!existing) notifyJoinRequested(list, user);
   return NextResponse.json({ status: "requested" }, { status: 201 });
 }
