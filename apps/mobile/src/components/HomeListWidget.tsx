@@ -43,6 +43,14 @@ function MicIcon() {
   );
 }
 
+function RemoveIcon() {
+  return (
+    <Svg viewBox="0 0 24 24" width={16} height={16} fill="none" stroke={COLORS.neutral500} strokeWidth={2.2}>
+      <Path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 function CheckIcon() {
   return (
     <Svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke={COLORS.white} strokeWidth={2.6}>
@@ -380,6 +388,35 @@ export function HomeListWidget({
     } catch {
       patchList(shareCode, (l) => ({ ...l, items: l.items.filter((i) => i.id !== tempId) }));
       setAddText((current) => current || rawText);
+      Alert.alert(he.common.error);
+    }
+  }
+
+  // The ✕ on a home-card row. The row goes at once; if the server says no,
+  // it comes back where it was.
+  async function removeItem(itemId: string) {
+    const shareCode = selected?.shareCode;
+    if (!shareCode) return;
+    const index = selected.items.findIndex((i) => i.id === itemId);
+    const removed = selected.items[index];
+    if (!removed) return;
+    patchList(shareCode, (l) => ({ ...l, items: l.items.filter((i) => i.id !== itemId) }));
+    try {
+      const res = await apiFetch(`/api/lists/${shareCode}/items/${itemId}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { list }: { list: ShoppingList } = await res.json();
+      // Keep any add that's still on its way.
+      patchList(shareCode, (l) => ({
+        ...list,
+        items: [...list.items, ...l.items.filter((i) => i.id.startsWith("pending-"))],
+      }));
+      refreshMyListWidget();
+    } catch {
+      patchList(shareCode, (l) =>
+        l.items.some((i) => i.id === itemId)
+          ? l
+          : { ...l, items: [...l.items.slice(0, index), removed, ...l.items.slice(index)] },
+      );
       Alert.alert(he.common.error);
     }
   }
@@ -833,6 +870,18 @@ export function HomeListWidget({
                         </Text>
                       ) : null}
                     </View>
+                    {/* An add still on its way has no server id yet, so nothing to remove. */}
+                    {!item.id.startsWith("pending-") && (
+                      <Pressable
+                        onPress={() => void removeItem(item.id)}
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel={he.myList.editor.removeItem}
+                        style={styles.itemRemove}
+                      >
+                        <RemoveIcon />
+                      </Pressable>
+                    )}
                   </Pressable>
                 );
               })}
@@ -1157,6 +1206,12 @@ const styles = StyleSheet.create({
   },
   itemNames: {
     flex: 1,
+  },
+  itemRemove: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
   },
   itemChosen: {
     fontSize: 12,
