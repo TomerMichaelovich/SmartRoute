@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeHebrewText } from "@smartroute/core/application/classification/normalize-hebrew-text";
+import { normalizeHebrewText, spellingKey } from "@smartroute/core/application/classification/normalize-hebrew-text";
 import { type SharedShelves, placeCandidates, placeDecisions, placeQuestions, sharedShelves } from "@smartroute/core/application/routing/place-choice";
 import { buildRoute, choosePlaces } from "@smartroute/core/application/routing/route-service";
 import type { Product } from "@smartroute/core/domain/entities/product";
@@ -186,6 +186,22 @@ describe("place choice with products imported from a price file", () => {
     };
     expect(placeCandidates(line, STORE_ID, listings, products)).toEqual([gin.id]);
     expect(placeDecisions([line], STORE_ID, listings, products).chosen.get("1")).toBe(gin.id);
+  });
+
+  it("finds an alias spelled with or without an inner yod", () => {
+    // Rice cakes in two departments: one aliased both ways, the other only "פריכיות".
+    const crackers = { ...imported("sku-rc1", "פרכיות פרח 165 גרם", ["פרכיות", "פריכיות"], "729-rc1"), shelfGroup: "crackers-rice-cakes" };
+    const bakery = { ...imported("sku-rc2", "פריכונים מאורז מלא 140 גרם", ["פריכיות"], "729-rc2"), shelfGroup: "crackers-rice-cakes" };
+    const products = [...demoProducts, crackers, bakery];
+    const listings = [...demoProductListings, at(crackers, "n-pantry"), at(bakery, "n-bakery")];
+    const line: ShoppingListItem = { id: "1", rawText: "פרכיות", classification: { rawText: "פרכיות", matchedAlias: "פרכיות", confidence: 1, source: "alias" } };
+    expect(placeCandidates(line, STORE_ID, listings, products)).toEqual([crackers.id, bakery.id]);
+    // One kind of product: no question, and the map marks both departments.
+    expect(placeQuestions([line], STORE_ID, listings, products, undefined, undefined, sharedShelves(demoNodes))).toEqual([]);
+    expect(placeDecisions([line], STORE_ID, listings, products).alternatives.get("1")?.map((p) => p.nodeId)).toEqual(["n-pantry", "n-bakery"]);
+    // A vav is a different word: "שמן" doesn't find "שומן".
+    expect(spellingKey("שמן")).not.toBe(spellingKey("שומן"));
+    expect(spellingKey("גבינה צהובה")).toBe(spellingKey("גבנה צהובה"));
   });
 
   describe("with the store's walking distances", () => {

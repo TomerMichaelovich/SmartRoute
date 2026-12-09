@@ -5,7 +5,7 @@ import type { RouteStopPlace } from "@smartroute/core/domain/entities/route";
 import type { ShoppingListItem, ShoppingListItemPlaceChoice } from "@smartroute/core/domain/entities/shopping-list";
 import { effectiveVariant } from "../basket/effective-variant";
 import { lineForms } from "../classification/list-line";
-import { normalizeHebrewText } from "../classification/normalize-hebrew-text";
+import { normalizeHebrewText, spellingKey } from "../classification/normalize-hebrew-text";
 import { effectiveKindChoice, matchesKind, placeKindLabel } from "./product-kind";
 
 /**
@@ -27,7 +27,10 @@ export type GenericSkuKeys = Map<string, Set<string>>;
 /** What one store carries, indexed once per request (routing looks up every item). */
 interface StorePlaces {
   carried: Set<string>;
-  /** Normalized name/alias -> carried products answering to it, in catalog order. */
+  /**
+   * Name/alias (by spellingKey: "פרכיות" is "פריכיות") -> carried products answering
+   * to it, in catalog order. Look up with `named`.
+   */
   byAlias: Map<string, string[]>;
   nodeOf: Map<string, string>;
   /** Barcode -> the carried product imported for it. */
@@ -58,7 +61,7 @@ function storePlaces(storeId: string, listings: ProductListing[], products: Prod
     if (!places.carried.has(product.id)) continue;
     places.productById.set(product.id, product);
     if (product.sourceItemKey) places.byItemKey.set(product.sourceItemKey, product.id);
-    for (const alias of new Set(product.normalizedAliases)) {
+    for (const alias of new Set(product.normalizedAliases.map(spellingKey))) {
       const ids = places.byAlias.get(alias);
       if (ids) ids.push(product.id);
       else places.byAlias.set(alias, [product.id]);
@@ -68,12 +71,18 @@ function storePlaces(storeId: string, listings: ProductListing[], products: Prod
   return places;
 }
 
+/** The carried products a normalized name or alias names, however it's spelled. */
+function named(places: StorePlaces, normalized: string): string[] {
+  return places.byAlias.get(spellingKey(normalized)) ?? [];
+}
+
 /**
  * Products carried at this store that the item's text names, the classified one
  * first. Fewer than two: nothing to choose. A product named by exactly what was
  * typed settles it: "שישיית קולה" is the six-pack, even though without its pack
  * word ("קולה") it would also name the single bottle - and so does the imported
- * products' alias classification corrected a typo to. Only when nothing matches
+ * products' alias classification corrected a typo to. Spellings with and without
+ * an inner yod are one name ("פרכיות" also finds what's only aliased "פריכיות"). Only when nothing matches
  * the line as typed does its cleaner form count ("2 טחינה" -> "טחינה"), along with
  * the imported products linked to the classified generic product (`genericSkuKeys`).
  * A kind tapped while typing narrows them to that kind, unless this store has none of it.
@@ -98,11 +107,11 @@ export function placeCandidates(
 function namedCandidates(item: ShoppingListItem, places: StorePlaces, genericSkuKeys?: GenericSkuKeys): string[] {
   const normalized = normalizeHebrewText(item.rawText);
   const matched = item.classification?.matchedProductId;
-  const exact = places.byAlias.get(normalized) ?? [];
+  const exact = named(places, normalized);
   if (exact.length > 0) return [...exact].sort((a, b) => Number(b === matched) - Number(a === matched));
   // Recognized as an imported products' alias up to a typo ("במבע" -> "במבה"): that alias.
   const alias = item.classification?.matchedAlias;
-  const byAlias = alias ? (places.byAlias.get(normalizeHebrewText(alias)) ?? []) : [];
+  const byAlias = alias ? named(places, normalizeHebrewText(alias)) : [];
   if (byAlias.length > 0) return [...byAlias];
   return looseCandidates(item, places, genericSkuKeys);
 }
@@ -113,7 +122,7 @@ function looseCandidates(item: ShoppingListItem, places: StorePlaces, genericSku
   const candidates = new Set<string>();
   if (matched && places.carried.has(matched)) candidates.add(matched);
   for (const core of lineForms(normalizeHebrewText(item.rawText))) {
-    for (const id of places.byAlias.get(core) ?? []) candidates.add(id);
+    for (const id of named(places, core)) candidates.add(id);
   }
   for (const itemKey of (matched && genericSkuKeys?.get(matched)) || []) {
     const id = places.byItemKey.get(itemKey);
