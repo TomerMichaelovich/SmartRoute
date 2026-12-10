@@ -1,7 +1,8 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Keyboard, Pressable, type ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Keyboard, Pressable, type ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { resolveBeforeBranch } from "@smartroute/core/application/classification/resolve-before-branch";
+import { splitDuplicateLines } from "@smartroute/core/application/shopping-list/duplicate-line";
 import { sameInstant } from "@smartroute/core/application/shopping-list/same-instant";
 import type { Product } from "@smartroute/core/domain/entities/product";
 import type { ShoppingList, ShoppingListItem } from "@smartroute/core/domain/entities/shopping-list";
@@ -211,7 +212,9 @@ export default function MyListScreen() {
     setError(null);
     setJustSaved(false);
     try {
-      const payload = [...items, ...newRawLines.map((rawText) => ({ rawText }))];
+      // A line that's already on the list isn't added again - the shopper is told instead.
+      const { fresh, repeated } = splitDuplicateLines(newRawLines, items);
+      const payload = [...items, ...fresh.map((rawText) => ({ rawText }))];
       const res = await apiFetch(`/api/lists/${code}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -231,6 +234,7 @@ export default function MyListScreen() {
       setHasUnsavedChanges(false);
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2000);
+      if (repeated.length > 0) Alert.alert(he.list.duplicate.title, he.list.duplicate.skippedBody(repeated));
       return true;
     } catch {
       setError(he.common.error);

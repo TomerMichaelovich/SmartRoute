@@ -6,6 +6,7 @@ import { itemDisplay } from "@smartroute/core/application/shopping-list/item-dis
 import { normalizeHebrewText } from "@smartroute/core/application/classification/normalize-hebrew-text";
 import { resolveBeforeBranch } from "@smartroute/core/application/classification/resolve-before-branch";
 import type { LineKind } from "@smartroute/core/application/routing/product-kind";
+import { findDuplicateLine, splitDuplicateLines } from "@smartroute/core/application/shopping-list/duplicate-line";
 import { normalizeShareCode } from "@smartroute/core/application/shopping-list/generate-share-code";
 import type { Product } from "@smartroute/core/domain/entities/product";
 import type { ShoppingList } from "@smartroute/core/domain/entities/shopping-list";
@@ -361,6 +362,12 @@ export function HomeListWidget({
   async function addItem(rawText: string, kind?: LineKind) {
     const shareCode = selected?.shareCode;
     if (!shareCode) return;
+    // Already on the list: say so and keep the text, in case they meant something more specific.
+    const existing = findDuplicateLine(rawText, selected.items, kind?.label);
+    if (existing) {
+      Alert.alert(he.list.duplicate.title, he.list.duplicate.body(existing.rawText));
+      return;
+    }
     setAddText("");
     setExpanded(true);
     const tempId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -477,11 +484,21 @@ export function HomeListWidget({
 
   async function addPhotoLines() {
     const shareCode = selected?.shareCode;
-    const lines = photoText
+    const allLines = photoText
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean);
-    if (!shareCode || lines.length === 0) return;
+    if (!shareCode || allLines.length === 0) return;
+    // Lines already on the list aren't added again - the shopper is told which.
+    const { fresh: lines, repeated } = splitDuplicateLines(allLines, selected.items);
+    const tellRepeated = () => {
+      if (repeated.length > 0) Alert.alert(he.list.duplicate.title, he.list.duplicate.skippedBody(repeated));
+    };
+    if (lines.length === 0) {
+      setPhotoStage(null);
+      tellRepeated();
+      return;
+    }
     setPhotoAdding(true);
     try {
       const res = await apiFetch(`/api/lists/${shareCode}/items`, {
@@ -495,6 +512,7 @@ export function HomeListWidget({
       setExpanded(true);
       setPhotoStage(null);
       refreshMyListWidget();
+      tellRepeated();
     } catch {
       Alert.alert(he.common.error);
     } finally {
