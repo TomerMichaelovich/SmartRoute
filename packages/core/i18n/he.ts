@@ -515,17 +515,14 @@ export const he = {
       if (n === 2) return "שני פריטים ברשימה";
       return `${n} פריטים ברשימה`;
     },
-    // A line that's already on the list isn't added again (duplicate-line.ts).
+    // A line that's already on the list is added only if the shopper insists (duplicate-line.ts).
     duplicate: {
       title: "שימו לב",
-      body(name: string): string {
-        return `כבר יש לכם ${name} ברשימה`;
+      body(names: string[]): string {
+        return names.length === 1 ? `כבר יש לכם ${names[0]} ברשימה` : `כבר יש לכם ברשימה: ${names.join(", ")}`;
       },
-      skippedBody(names: string[]): string {
-        return names.length === 1
-          ? `כבר יש לכם ${names[0]} ברשימה, אז לא הוספנו שוב`
-          : `כבר יש לכם ברשימה: ${names.join(", ")}. לא הוספנו אותם שוב`;
-      },
+      ok: "הבנתי",
+      addAnyway: "הוסף בכל זאת",
     },
     chooseMethod: {
       title: "איך תעלו את רשימת הקניות?",

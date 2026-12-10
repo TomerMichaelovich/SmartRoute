@@ -14,6 +14,7 @@ import { he } from "@smartroute/core/i18n/he";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { PhotoListModal, type PhotoListStage } from "@/components/PhotoListModal";
+import { useDuplicateConfirm } from "@/components/DuplicateItemModal";
 import { RenameListModal } from "@/components/RenameListModal";
 import { ReorderableChips } from "@/components/ReorderableChips";
 import { COLORS } from "@/constants/colors";
@@ -154,6 +155,7 @@ export function HomeListWidget({
   const [sharing, setSharing] = useState<Record<string, ListSharingSummary>>({});
   const [awaitingApproval, setAwaitingApproval] = useState(0);
   const [addText, setAddText] = useState("");
+  const { confirm: confirmDuplicate, modal: duplicateModal } = useDuplicateConfirm();
   const addTextKinds = useLineKinds(addText);
   const [photoStage, setPhotoStage] = useState<PhotoListStage | null>(null);
   const [photoText, setPhotoText] = useState("");
@@ -362,12 +364,10 @@ export function HomeListWidget({
   async function addItem(rawText: string, kind?: LineKind) {
     const shareCode = selected?.shareCode;
     if (!shareCode) return;
-    // Already on the list: say so and keep the text, in case they meant something more specific.
+    // Already on the list: say so, and add only on "הוסף בכל זאת" - otherwise the text
+    // stays, in case they meant something more specific.
     const existing = findDuplicateLine(rawText, selected.items, kind?.label);
-    if (existing) {
-      Alert.alert(he.list.duplicate.title, he.list.duplicate.body(existing.rawText));
-      return;
-    }
+    if (existing && !(await confirmDuplicate([existing.rawText]))) return;
     setAddText("");
     setExpanded(true);
     const tempId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -489,14 +489,11 @@ export function HomeListWidget({
       .map((l) => l.trim())
       .filter(Boolean);
     if (!shareCode || allLines.length === 0) return;
-    // Lines already on the list aren't added again - the shopper is told which.
-    const { fresh: lines, repeated } = splitDuplicateLines(allLines, selected.items);
-    const tellRepeated = () => {
-      if (repeated.length > 0) Alert.alert(he.list.duplicate.title, he.list.duplicate.skippedBody(repeated));
-    };
+    // Lines already on the list go in only if the shopper says "הוסף בכל זאת".
+    const { fresh, repeated } = splitDuplicateLines(allLines, selected.items);
+    const lines = repeated.length > 0 && (await confirmDuplicate(repeated)) ? allLines : fresh;
     if (lines.length === 0) {
       setPhotoStage(null);
-      tellRepeated();
       return;
     }
     setPhotoAdding(true);
@@ -512,7 +509,6 @@ export function HomeListWidget({
       setExpanded(true);
       setPhotoStage(null);
       refreshMyListWidget();
-      tellRepeated();
     } catch {
       Alert.alert(he.common.error);
     } finally {
@@ -941,6 +937,7 @@ export function HomeListWidget({
         onCancel={() => setRenaming(false)}
         onSave={handleRename}
       />
+      {duplicateModal}
     </View>
   );
 }

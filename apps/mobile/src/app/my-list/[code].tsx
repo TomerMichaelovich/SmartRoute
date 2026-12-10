@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, Keyboard, Pressable, type ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Keyboard, Pressable, type ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { resolveBeforeBranch } from "@smartroute/core/application/classification/resolve-before-branch";
 import { splitDuplicateLines } from "@smartroute/core/application/shopping-list/duplicate-line";
 import { sameInstant } from "@smartroute/core/application/shopping-list/same-instant";
@@ -12,6 +12,7 @@ import { he } from "@smartroute/core/i18n/he";
 import { apiFetch } from "@/lib/api";
 import { siteUrl } from "@/lib/app-links";
 import { Button } from "@/components/Button";
+import { useDuplicateConfirm } from "@/components/DuplicateItemModal";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
 import { ShoppingListInput } from "@/components/ShoppingListInput";
 import { ClassificationReviewRow } from "@/components/ClassificationReviewRow";
@@ -41,6 +42,7 @@ export default function MyListScreen() {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [products, setProducts] = useState<Product[]>([]);
   const [items, setItems] = useState<ShoppingListItem[]>([]);
+  const { confirm: confirmDuplicate, modal: duplicateModal } = useDuplicateConfirm();
   const [updatedAt, setUpdatedAt] = useState("");
   const [listName, setListName] = useState<string | null>(null);
   const [newLinesText, setNewLinesText] = useState("");
@@ -208,13 +210,14 @@ export default function MyListScreen() {
   const hasPendingChanges = hasUnsavedChanges || newRawLines.length > 0;
 
   async function handleSave(force = false): Promise<boolean> {
+    // A line that's already on the list goes in only if the shopper says "הוסף בכל זאת".
+    const { fresh, repeated } = splitDuplicateLines(newRawLines, items);
+    const linesToAdd = repeated.length > 0 && (await confirmDuplicate(repeated)) ? newRawLines : fresh;
     setIsSaving(true);
     setError(null);
     setJustSaved(false);
     try {
-      // A line that's already on the list isn't added again - the shopper is told instead.
-      const { fresh, repeated } = splitDuplicateLines(newRawLines, items);
-      const payload = [...items, ...fresh.map((rawText) => ({ rawText }))];
+      const payload = [...items, ...linesToAdd.map((rawText) => ({ rawText }))];
       const res = await apiFetch(`/api/lists/${code}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -234,7 +237,6 @@ export default function MyListScreen() {
       setHasUnsavedChanges(false);
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2000);
-      if (repeated.length > 0) Alert.alert(he.list.duplicate.title, he.list.duplicate.skippedBody(repeated));
       return true;
     } catch {
       setError(he.common.error);
@@ -382,6 +384,7 @@ export default function MyListScreen() {
       >
         {he.review.continueToRoute}
       </Button>
+      {duplicateModal}
     </KeyboardAwareScrollView>
   );
 }
