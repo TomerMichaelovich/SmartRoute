@@ -95,8 +95,8 @@ const styles = StyleSheet.create({
   },
   name: {
     flex: 1,
-    fontSize: 15,
-    fontFamily: FONTS.regular,
+    fontSize: 17,
+    fontFamily: FONTS.semiBold,
     color: COLORS.neutral900,
   },
   nameChecked: {

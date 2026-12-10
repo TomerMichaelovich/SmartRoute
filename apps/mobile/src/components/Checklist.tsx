@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { RouteStop } from "@smartroute/core/domain/entities/route";
+import { shopperDepartmentName } from "@smartroute/core/map/department-name";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { ChecklistItem } from "./ChecklistItem";
@@ -38,7 +39,7 @@ export function Checklist({
                 <Text style={styles.badgeText}>{stop.order}</Text>
               </View>
               <Text style={styles.stopLabel} numberOfLines={1}>
-                {stop.label.replace(/\s*\n\s*/g, " ")}
+                {shopperDepartmentName(stop.label)}
               </Text>
               <Text style={styles.stopCount}>
                 {items.filter((item) => checkedItemIds.has(item.id)).length}/{items.length}
@@ -105,11 +106,12 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 12,
   },
+  // The department is just a pointer - small and muted; the products below are the headline.
   stopLabel: {
     flex: 1,
-    fontSize: 15,
-    fontFamily: FONTS.semiBold,
-    color: COLORS.neutral900,
+    fontSize: 12,
+    fontFamily: FONTS.medium,
+    color: COLORS.neutral500,
   },
   stopCount: {
     fontSize: 12,

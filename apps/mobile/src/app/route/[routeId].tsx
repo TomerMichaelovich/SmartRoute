@@ -5,6 +5,7 @@ import type { MapNode } from "@smartroute/core/domain/entities/map-node";
 import type { Route } from "@smartroute/core/domain/entities/route";
 import type { Store } from "@smartroute/core/domain/entities/store";
 import { he } from "@smartroute/core/i18n/he";
+import { shopperDepartmentName } from "@smartroute/core/map/department-name";
 import { apiFetch, resolveAssetUrl } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { Checklist, type ChecklistStopView } from "@/components/Checklist";
@@ -172,7 +173,7 @@ export default function RouteScreen() {
     if (!nextStop?.alsoAt || state.status !== "ready") return [];
     const items = stopViews.find(({ stop }) => stop.order === nextStop.order)?.items ?? [];
     const nameOf = new Map(items.map((item) => [item.id, item.displayName]));
-    const locationOf = new Map(state.data.nodes.map((n) => [n.id, n.label.replace(/\s*\n\s*/g, " ")]));
+    const locationOf = new Map(state.data.nodes.map((n) => [n.id, shopperDepartmentName(n.label)]));
     return nextStop.alsoAt.flatMap(({ itemId, nodeIds, places }) => {
       const name = nameOf.get(itemId);
       if (!name || checkedItemIds.has(itemId)) return [];
