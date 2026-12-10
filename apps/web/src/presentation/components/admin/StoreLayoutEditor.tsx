@@ -1477,8 +1477,58 @@ export function StoreLayoutEditor({
       return;
     }
 
+    if (editMode === "build" && !placingNode && !placingVideo) {
+      splitEdgeAt(edge, screenToNormalized(e.clientX, e.clientY));
+      return;
+    }
+
     setSelectedNodeIds(new Set());
     setSelectedEdgeIds((prev) => (prev.size === 1 && prev.has(edge.id) ? new Set() : new Set([edge.id])));
+  }
+
+  // In build mode a click on a line drops a waypoint on it: the line is split in two at the
+  // point on it nearest the click, keeping its direction. If one node was selected, the new
+  // point is also connected to it (a branch off the corridor). The new point becomes the
+  // selection, so the next clicks carry on from it - all one step to undo.
+  function splitEdgeAt(edge: MapEdge, click: { x: number; y: number }) {
+    const from = nodeById.get(edge.fromNodeId);
+    const to = nodeById.get(edge.toNodeId);
+    if (!from || !to) return;
+    // Project in pixel space so the point lands on the drawn line even on a non-square map.
+    const ax = from.position.x * mapWidth;
+    const ay = from.position.y * mapHeight;
+    const dx = to.position.x * mapWidth - ax;
+    const dy = to.position.y * mapHeight - ay;
+    const lengthSq = dx * dx + dy * dy;
+    const t =
+      lengthSq === 0
+        ? 0.5
+        : Math.min(1, Math.max(0, ((click.x * mapWidth - ax) * dx + (click.y * mapHeight - ay) * dy) / lengthSq));
+    const waypoint: MapNode = {
+      id: crypto.randomUUID(),
+      storeId,
+      type: "waypoint",
+      label: NODE_TYPE_LABELS.waypoint,
+      position: {
+        x: from.position.x + (to.position.x - from.position.x) * t,
+        y: from.position.y + (to.position.y - from.position.y) * t,
+      },
+    };
+    const halves: MapEdge[] = [
+      { ...newEdge(edge.fromNodeId, waypoint.id), bidirectional: edge.bidirectional },
+      { ...newEdge(waypoint.id, edge.toNodeId), bidirectional: edge.bidirectional },
+    ];
+    const selectedId = selectedNodeIds.size === 1 && selectedEdgeIds.size === 0 ? Array.from(selectedNodeIds)[0] : null;
+    const branch = selectedId && selectedId !== edge.fromNodeId && selectedId !== edge.toNodeId
+      ? [newEdge(selectedId, waypoint.id)]
+      : [];
+    change((m) => ({
+      ...m,
+      nodes: [...m.nodes, waypoint],
+      edges: [...m.edges.filter((x) => x.id !== edge.id), ...halves, ...branch],
+    }));
+    setSelectedNodeIds(new Set([waypoint.id]));
+    setSelectedEdgeIds(new Set());
   }
 
   function handleDeleteSelected() {
@@ -1884,7 +1934,7 @@ export function StoreLayoutEditor({
             <p className="text-xs text-neutral-500">
               {editMode === "move"
                 ? "גררו צומת כדי להזיז אותו (מחלקה זזה עם האזור שלה; גרירת צומת מתוך בחירה מרובה מזיזה את כולם) · החצים במקלדת מזיזים את הצמתים שנבחרו (Shift - צעד גדול) · לחצו על צומת כדי לבחור אותו (מחלקה: שיוך מוצרים) · גררו על שטח ריק כדי לסמן כמה צמתים · Ctrl+לחיצה לבחירה מרובה · M מסמן את המחלקות שנבחרו כ-✓ מופה (לאדמין בלבד) · Esc לביטול בחירה"
-                : "לחצו על המפה להוספת נקודת ציון · כשצומת נבחר, לחיצה על המפה מוסיפה נקודה ומחברת אליה (לחיצות ברצף = מסדרון) · לחצו על צומת ואז על צומת נוסף כדי לחבר ביניהם · \"הוספת מחלקה\" ואז לחיצה על המפה מוסיפה מחלקה/כניסה/קופה · Esc לביטול בחירה"}
+                : "לחצו על המפה להוספת נקודת ציון · כשצומת נבחר, לחיצה על המפה מוסיפה נקודה ומחברת אליה (לחיצות ברצף = מסדרון) · לחיצה על קו מוסיפה עליו נקודת ציון (ואם צומת נבחר - גם מחברת אליו) · לחצו על צומת ואז על צומת נוסף כדי לחבר ביניהם · \"הוספת מחלקה\" ואז לחיצה על המפה מוסיפה מחלקה/כניסה/קופה · Esc לביטול בחירה"}
             </p>
 
             {autoConnect && (
