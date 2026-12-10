@@ -8,7 +8,7 @@ import { FONTS } from "@/constants/fonts";
 
 function BellIcon() {
   return (
-    <Svg viewBox="0 0 24 24" width={28} height={28} fill="none" stroke="#b45309" strokeWidth={2}>
+    <Svg viewBox="0 0 24 24" width={24} height={24} fill="none" stroke="#d97706" strokeWidth={2}>
       <Path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" strokeLinecap="round" strokeLinejoin="round" />
       <Path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
@@ -38,6 +38,8 @@ export function useDuplicateConfirm() {
     });
   }
 
+  const body = names ? he.list.duplicate.body(names) : null;
+
   const modal = (
     <Modal visible={names !== null} transparent animationType="fade" onRequestClose={() => close(false)}>
       <View style={styles.backdrop}>
@@ -47,14 +49,20 @@ export function useDuplicateConfirm() {
             <BellIcon />
           </View>
           <Text style={styles.title}>{he.list.duplicate.title}</Text>
-          <Text style={styles.body}>{names ? he.list.duplicate.body(names) : ""}</Text>
+          {body && (
+            <Text style={styles.body}>
+              {body.before}
+              <Text style={styles.name}>{body.names}</Text>
+              {body.after}
+            </Text>
+          )}
           <View style={styles.actions}>
-            <Button variant="secondary" onPress={() => close(true)} style={styles.action}>
-              {he.list.duplicate.addAnyway}
-            </Button>
-            <Button onPress={() => close(false)} style={styles.action}>
+            <Button onPress={() => close(false)} fullWidth>
               {he.list.duplicate.ok}
             </Button>
+            <Pressable onPress={() => close(true)} style={styles.addAnyway} hitSlop={6} accessibilityRole="button">
+              <Text style={styles.addAnywayText}>{he.list.duplicate.addAnyway}</Text>
+            </Pressable>
           </View>
         </View>
       </View>
@@ -69,45 +77,59 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 24,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    padding: 32,
+    backgroundColor: "rgba(0,0,0,0.45)",
   },
   dialog: {
     width: "100%",
-    maxWidth: 360,
+    maxWidth: 320,
     alignItems: "center",
-    gap: 10,
-    borderRadius: 16,
+    borderRadius: 20,
     backgroundColor: COLORS.white,
-    padding: 20,
+    paddingHorizontal: 22,
+    paddingTop: 24,
+    paddingBottom: 12,
   },
   iconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#fef3c7",
+    marginBottom: 12,
   },
   title: {
     fontSize: 18,
-    fontFamily: FONTS.semiBold,
+    fontFamily: FONTS.bold,
     color: COLORS.neutral900,
     textAlign: "center",
   },
   body: {
+    marginTop: 6,
     fontSize: 15,
+    lineHeight: 22,
     fontFamily: FONTS.regular,
-    color: COLORS.neutral700,
+    color: COLORS.neutral600,
     textAlign: "center",
+  },
+  name: {
+    fontFamily: FONTS.semiBold,
+    color: COLORS.neutral900,
   },
   actions: {
     alignSelf: "stretch",
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 6,
+    alignItems: "center",
+    marginTop: 20,
+    gap: 4,
   },
-  action: {
-    flex: 1,
+  addAnyway: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  addAnywayText: {
+    fontSize: 15,
+    fontFamily: FONTS.medium,
+    color: COLORS.cyan700,
   },
 });

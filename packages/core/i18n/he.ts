@@ -518,8 +518,11 @@ export const he = {
     // A line that's already on the list is added only if the shopper insists (duplicate-line.ts).
     duplicate: {
       title: "שימו לב",
-      body(names: string[]): string {
-        return names.length === 1 ? `כבר יש לכם ${names[0]} ברשימה` : `כבר יש לכם ברשימה: ${names.join(", ")}`;
+      // Split around the names, which are shown bold.
+      body(names: string[]): { before: string; names: string; after: string } {
+        return names.length === 1
+          ? { before: "כבר יש לכם ", names: names[0], after: " ברשימה" }
+          : { before: "כבר יש לכם ברשימה: ", names: names.join(", "), after: "" };
       },
       ok: "הבנתי",
       addAnyway: "הוסף בכל זאת",
