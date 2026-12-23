@@ -254,12 +254,32 @@ export class PgCatalogAdminRepository implements ICatalogAdminRepository {
       ),
       query.department ? eq(products.department, query.department) : undefined,
       query.shelfGroup ? eq(products.shelfGroup, query.shelfGroup) : undefined,
+      query.status === "active" ? eq(products.isActive, true) : undefined,
+      query.status === "inactive" || query.status === "returned" ? eq(products.isActive, false) : undefined,
+      query.status === "returned"
+        ? sql`EXISTS (SELECT 1 FROM retail_items ri WHERE ri.item_key = ${products.sourceItemKey} AND ri.branch_count > 0)`
+        : undefined,
+      query.storeId
+        ? sql`EXISTS (SELECT 1 FROM retail_items ri
+            JOIN branch_prices bp ON bp.retail_item_id = ri.id
+            JOIN retail_branches b ON b.id = bp.branch_id
+            WHERE ri.item_key = ${products.sourceItemKey} AND b.navio_store_id = ${query.storeId})`
+        : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
       db.select().from(products).where(where).orderBy(asc(products.canonicalName)).offset(query.offset).limit(query.limit),
       db.select({ total: count() }).from(products).where(where),
     ]);
     return { products: rows.map(toDomain), total };
+  }
+
+  async itemKeysInPriceFiles(itemKeys: string[]): Promise<Set<string>> {
+    if (itemKeys.length === 0) return new Set();
+    const rows = (await rawSql.query(
+      `SELECT item_key FROM retail_items WHERE branch_count > 0 AND item_key = ANY($1::text[])`,
+      [itemKeys],
+    )) as Record<string, unknown>[];
+    return new Set(rows.map((r) => String(r.item_key)));
   }
 
   async excludedProducts(storeId: string) {

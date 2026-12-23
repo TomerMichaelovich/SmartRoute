@@ -59,6 +59,13 @@ export interface AdminProductQuery {
   shelfGroup?: string;
   /** true: only products imported from price files; false: only hand-made ones. */
   imported: boolean;
+  /**
+   * active / inactive: by the product's flag. returned: inactive imported products whose
+   * barcode is back in a price file (the import reactivates them only when it next runs).
+   */
+  status?: "active" | "inactive" | "returned";
+  /** Only imported products in the price file of the branch linked to this store. */
+  storeId?: string;
   offset: number;
   limit: number;
 }
@@ -93,6 +100,8 @@ export interface ICatalogAdminRepository {
   /** Active products matching the text that aren't placed in the store yet, best candidates first. */
   searchUnlisted(storeId: string, normalizedText: string, limit: number): Promise<ProductSearchHit[]>;
   searchProducts(query: AdminProductQuery): Promise<{ products: Product[]; total: number }>;
+  /** Of these barcodes (products.source_item_key), the ones some current price file carries. */
+  itemKeysInPriceFiles(itemKeys: string[]): Promise<Set<string>>;
   /** Products marked as not sold at the store, by name. */
   excludedProducts(storeId: string): Promise<Array<{ id: string; canonicalName: string; shelfGroup: string | null }>>;
   /** Marks products as not sold at the store (true) or clears the mark (false). */

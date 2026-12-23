@@ -25,6 +25,17 @@ const CATEGORIES: ProductCategory[] = [
 
 const PAGE_SIZE = 50;
 
+/** The imported tab's status filter (AdminProductQuery.status). */
+const STATUSES = [
+  ["active", "פעילים"],
+  ["inactive", "לא פעילים"],
+  ["returned", "לא פעילים שחזרו לקובץ מחירים"],
+] as const;
+type Status = (typeof STATUSES)[number][0];
+function isStatus(value: string | undefined): value is Status {
+  return STATUSES.some(([s]) => s === value);
+}
+
 const DEPARTMENT_HINT = "לקיבוץ וסינון המוצרים כאן ובמסכי הבחירה. המיקום בחנות נקבע בעורך הפריסה של הסניף.";
 
 /** Only drives the item's icon in the app (home list, widget, "did you mean"). */
@@ -67,7 +78,7 @@ export default async function AdminProductsPage({
   searchParams,
 }: {
   /** `open`: a product id whose edit form starts unfolded (a link from the map editor). */
-  searchParams: Promise<{ department?: string; q?: string; kind?: string; group?: string; page?: string; open?: string }>;
+  searchParams: Promise<{ department?: string; q?: string; kind?: string; group?: string; status?: string; store?: string; page?: string; open?: string }>;
 }) {
   await requireAdminPage("products");
   const params = await searchParams;
@@ -76,6 +87,8 @@ export default async function AdminProductsPage({
   const imported = params.kind === "imported";
   const department = params.department || undefined;
   const group = imported ? params.group || undefined : undefined;
+  const status = imported && isStatus(params.status) ? params.status : undefined;
+  const store = imported ? params.store || undefined : undefined;
   const q = params.q?.trim() ?? "";
   const page = Math.max(1, Number(params.page) || 1);
   const [{ products, total }, departments, stores] = await Promise.all([
@@ -86,17 +99,24 @@ export default async function AdminProductsPage({
       barcode: /^\d+$/.test(q) ? q : undefined,
       department,
       shelfGroup: group,
+      status,
+      storeId: store,
       offset: (page - 1) * PAGE_SIZE,
       limit: PAGE_SIZE,
     }),
     catalogAdminRepository.departments(imported),
     storeRepository.findAll(),
   ]);
+  // Inactive imported products: is the barcode in a price file today? (Says what is, not
+  // why it was turned off: any admin save marks a product manually edited.)
+  const inPriceFiles = await catalogAdminRepository.itemKeysInPriceFiles(
+    products.filter((p) => !p.isActive && p.sourceItemKey).map((p) => p.sourceItemKey!),
+  );
   const chains = Array.from(new Set(stores.map((s) => s.chainId))).sort();
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const link = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams();
-    const merged = { kind: imported ? "imported" : undefined, q: q || undefined, department, group, ...changes };
+    const merged = { kind: imported ? "imported" : undefined, q: q || undefined, department, group, status, store, ...changes };
     for (const [key, value] of Object.entries(merged)) if (value) next.set(key, value);
     return `/admin/products${next.size ? `?${next}` : ""}`;
   };
@@ -143,6 +163,26 @@ export default async function AdminProductsPage({
             emptyLabel="כל קבוצות המדף"
             className="rounded-lg border border-neutral-300 p-2 text-sm"
           />
+        )}
+        {imported && (
+          <select name="status" defaultValue={status ?? ""} className="rounded-lg border border-neutral-300 p-2 text-sm">
+            <option value="">כל המוצרים</option>
+            {STATUSES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
+        {imported && (
+          <select name="store" defaultValue={store ?? ""} className="rounded-lg border border-neutral-300 p-2 text-sm">
+            <option value="">כל החנויות</option>
+            {stores.map((s) => (
+              <option key={s.id} value={s.id}>
+                נמכר ב{s.name}
+              </option>
+            ))}
+          </select>
         )}
         <button type="submit" className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white">
           חפש
@@ -247,7 +287,18 @@ export default async function AdminProductsPage({
                     </span>
                   )}
                 </span>
-                {!product.isActive && <span className="ms-2 text-xs text-red-500">(לא פעיל)</span>}
+                {!product.isActive &&
+                  (!product.sourceItemKey ? (
+                    <span className="ms-2 text-xs text-red-500">(לא פעיל)</span>
+                  ) : inPriceFiles.has(product.sourceItemKey) ? (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
+                      לא פעיל · חזר לקובץ מחירים
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs text-red-600">
+                      לא פעיל · לא מופיע בקבצי המחירים
+                    </span>
+                  ))}
                 {product.chainId && (
                   <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">{product.chainId}</span>
                 )}
