@@ -76,6 +76,36 @@ export const adminUsers = pgTable(
   (table) => [uniqueIndex("admin_users_username_idx").on(table.username)],
 );
 
+/**
+ * The admin panel's punch clock: one row per stretch of work, from clocking
+ * in to clocking out (ended_at null while still working). Rows outlive the
+ * admin user - worker_name keeps who it was for paying them.
+ */
+export const workSessions = pgTable(
+  "work_sessions",
+  {
+    id: text("id").primaryKey(),
+    // An admin_users id, or "owner" for the ADMIN_PASSWORD login.
+    workerId: text("worker_id").notNull(),
+    workerName: text("worker_name").notNull(),
+    // The branch worked on; null = general work. The name survives the store's deletion.
+    storeId: text("store_id"),
+    storeName: text("store_name"),
+    startedAt: timestamp("started_at", { mode: "string" }).notNull(),
+    endedAt: timestamp("ended_at", { mode: "string" }),
+    // Set when a supervisor corrected the row by hand.
+    editedByName: text("edited_by_name"),
+    editedAt: timestamp("edited_at", { mode: "string" }),
+    createdAt: timestamp("created_at", { mode: "string" }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("work_sessions_worker_started_idx").on(table.workerId, table.startedAt),
+    index("work_sessions_started_idx").on(table.startedAt),
+    // At most one open session per worker, even with two tabs clocking in at once.
+    uniqueIndex("work_sessions_one_open_idx").on(table.workerId).where(sql`${table.endedAt} IS NULL`),
+  ],
+);
+
 export const sessions = pgTable(
   "sessions",
   {

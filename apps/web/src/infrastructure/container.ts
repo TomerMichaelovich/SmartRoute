@@ -31,6 +31,7 @@ import { PgUserRepository } from "./repositories/postgres/pg-user-repository";
 import { PgMapMarkRepository } from "./repositories/postgres/pg-map-mark-repository";
 import { PgMapVideoRepository } from "./repositories/postgres/pg-map-video-repository";
 import { PgWalkableMapRepository } from "./repositories/postgres/pg-walkable-map-repository";
+import { PgWorkSessionRepository } from "./repositories/postgres/pg-work-session-repository";
 
 /**
  * Composition root: the single place infrastructure implementations are
@@ -64,6 +65,7 @@ export const ocrUsageRepository = new PgOcrUsageRepository();
 export const priceRepository = new PgPriceRepository();
 export const branchLocationRepository = new PgBranchLocationRepository();
 export const adminUserRepository = new PgAdminUserRepository();
+export const workSessionRepository = new PgWorkSessionRepository();
 
 const llmClassifier = new AnthropicClassifier();
 

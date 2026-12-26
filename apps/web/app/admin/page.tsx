@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { hasSection, type AdminSection } from "@smartroute/core/domain/entities/admin-user";
+import { canSuperviseWork } from "@smartroute/core/domain/entities/work-session";
 import { productRepository, promotionRepository, storeRepository } from "@/src/infrastructure/container";
 import { requireAdminPage } from "@/src/presentation/auth/admin";
 import { LEGAL_LINKS } from "@/src/presentation/components/landing/LegalPage";
@@ -74,6 +75,13 @@ export default async function AdminDashboardPage() {
           ))}
         </nav>
       )}
+
+      <Link href="/admin/work" className={linkClass}>
+        שעות עבודה
+        <div className="text-sm font-normal text-neutral-500">
+          {canSuperviseWork(principal) ? "השעות של כל העובדים, לפי עובד וסניף" : "כמה עבדת החודש"}
+        </div>
+      </Link>
 
       {links.length === 0 && mappedStores.length === 0 && (
         <p className="text-neutral-500">עדיין לא הוגדרו לך הרשאות. פנו למנהל המערכת.</p>

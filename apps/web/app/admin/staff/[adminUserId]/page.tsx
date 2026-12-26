@@ -62,6 +62,13 @@ export default async function AdminStaffUserPage({ params }: { params: Promise<{
         </button>
       </form>
 
+      <Link
+        href={`/admin/work?worker=${user.id}`}
+        className="self-start rounded-lg border border-neutral-300 bg-white px-4 py-2 font-medium text-neutral-800 hover:border-cyan-400"
+      >
+        שעות עבודה של {user.displayName}
+      </Link>
+
       <ResetAdminPasswordButton resetPassword={resetAdminUserPassword.bind(null, user.id)} />
     </div>
   );

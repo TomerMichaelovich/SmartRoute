@@ -1,6 +1,12 @@
 import Link from "next/link";
 import type { AdminPermissions } from "@smartroute/core/domain/entities/admin-user";
-import { adminUserRepository, storeRepository } from "@/src/infrastructure/container";
+import {
+  formatHoursMinutes,
+  monthOf,
+  monthRange,
+  totalsByWorker,
+} from "@smartroute/core/domain/entities/work-session";
+import { adminUserRepository, storeRepository, workSessionRepository } from "@/src/infrastructure/container";
 import { createAdminUser } from "@/src/presentation/actions/admin-staff-actions";
 import { ADMIN_SECTION_LABELS } from "@/src/presentation/admin-section-labels";
 import { requireAdminPage } from "@/src/presentation/auth/admin";
@@ -16,8 +22,15 @@ function summarize(permissions: AdminPermissions, storeNameById: Map<string, str
 
 export default async function AdminStaffPage() {
   await requireAdminPage("staff");
-  const [users, stores] = await Promise.all([adminUserRepository.findAll(), storeRepository.findAll()]);
+  const nowMs = new Date().getTime();
+  const thisMonth = monthRange(monthOf(nowMs))!;
+  const [users, stores, monthSessions] = await Promise.all([
+    adminUserRepository.findAll(),
+    storeRepository.findAll(),
+    workSessionRepository.find({ from: new Date(thisMonth.fromMs).toISOString(), to: new Date(thisMonth.toMs).toISOString() }),
+  ]);
   const storeNameById = new Map(stores.map((s) => [s.id, s.name]));
+  const monthMsByWorker = new Map(totalsByWorker(monthSessions, nowMs).map((t) => [t.key, t.totalMs]));
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,6 +59,7 @@ export default async function AdminStaffPage() {
             <div className="text-xs text-neutral-600">{summarize(user.permissions, storeNameById)}</div>
             <div className="text-xs text-neutral-400">
               {user.lastLoginAt ? `כניסה אחרונה: ${formatDateTime(user.lastLoginAt)}` : "עוד לא נכנס"}
+              {` · החודש: ${formatHoursMinutes(monthMsByWorker.get(user.id) ?? 0)} שעות`}
             </div>
           </Link>
         ))}

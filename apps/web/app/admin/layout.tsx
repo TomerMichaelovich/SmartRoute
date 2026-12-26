@@ -1,8 +1,12 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { hasSection, type AdminPrincipal, type AdminSection } from "@smartroute/core/domain/entities/admin-user";
+import { canMapStore, hasSection, type AdminPrincipal, type AdminSection } from "@smartroute/core/domain/entities/admin-user";
+import { toEpochMs, workerIdOf } from "@smartroute/core/domain/entities/work-session";
+import { storeRepository, workSessionRepository } from "@/src/infrastructure/container";
 import { logout } from "@/src/presentation/actions/admin-auth-actions";
+import { startWork, stopWork } from "@/src/presentation/actions/admin-work-actions";
 import { getAdminPrincipal } from "@/src/presentation/auth/admin";
+import { WorkClock } from "@/src/presentation/components/admin/WorkClock";
 
 const NAV: { href: string; label: string; section: AdminSection }[] = [
   { href: "/admin/products", label: "מוצרים", section: "products" },
@@ -13,6 +17,29 @@ const NAV: { href: string; label: string; section: AdminSection }[] = [
 ];
 
 const showsStores = (p: AdminPrincipal) => hasSection(p, "stores") || (p.kind === "user" && p.permissions.storeIds.length > 0);
+
+/** The punch clock's state for this login: running session, or the branches to clock in on. */
+async function WorkClockBar({ principal }: { principal: AdminPrincipal }) {
+  const workerId = workerIdOf(principal);
+  const open = await workSessionRepository.findOpen(workerId);
+  if (open) {
+    return (
+      <WorkClock
+        running={{ startedAtMs: toEpochMs(open.startedAt), storeName: open.storeName }}
+        stores={[]}
+        defaultStoreId=""
+        startWork={startWork}
+        stopWork={stopWork}
+      />
+    );
+  }
+  const [stores, latest] = await Promise.all([storeRepository.findAll(), workSessionRepository.findLatest(workerId)]);
+  const mine = stores.filter((s) => canMapStore(principal, s.id)).map((s) => ({ id: s.id, name: s.name }));
+  // Default to the branch worked on last time; a mapper with one branch gets it preselected.
+  const defaultStoreId =
+    latest?.storeId && mine.some((s) => s.id === latest.storeId) ? latest.storeId : mine.length === 1 ? mine[0].id : "";
+  return <WorkClock running={null} stores={mine} defaultStoreId={defaultStoreId} startWork={startWork} stopWork={stopWork} />;
+}
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   // Null on the login page: nothing to navigate to yet.
@@ -37,6 +64,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
                   {item.label}
                 </Link>
               ))}
+              <Link href="/admin/work" className="hover:text-cyan-700">
+                שעות עבודה
+              </Link>
               {principal.kind === "user" && <span className="text-neutral-400">{principal.displayName}</span>}
               <form action={logout}>
                 <button type="submit" className="hover:text-red-600">
@@ -47,6 +77,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           )}
         </div>
       </header>
+      {principal && <WorkClockBar principal={principal} />}
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-5 py-6">
         {children}
       </main>

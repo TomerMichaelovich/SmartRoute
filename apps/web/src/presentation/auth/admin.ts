@@ -41,3 +41,10 @@ export async function requireAdminPage(access?: AdminAccess): Promise<AdminPrinc
   if (access && !hasAccess(principal, access)) redirect("/admin");
   return principal;
 }
+
+/** For actions every admin login may use (the work clock): just a valid session. */
+export async function requireAdminLogin(): Promise<AdminPrincipal> {
+  const principal = await getAdminPrincipal();
+  if (!principal) throw new Error("Unauthorized");
+  return principal;
+}
