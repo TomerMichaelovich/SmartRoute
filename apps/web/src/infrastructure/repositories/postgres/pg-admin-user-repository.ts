@@ -14,6 +14,7 @@ function toAdminUser(row: Row): AdminUser {
     permissions: normalizePermissions(row.permissions),
     isActive: row.isActive,
     sessionVersion: row.sessionVersion,
+    hourlyRate: row.hourlyRate,
     lastLoginAt: row.lastLoginAt,
     createdAt: row.createdAt,
   };
@@ -53,7 +54,10 @@ export class PgAdminUserRepository implements IAdminUserRepository {
     return inserted.length > 0;
   }
 
-  async update(id: string, patch: { displayName?: string; permissions?: AdminPermissions; isActive?: boolean }): Promise<void> {
+  async update(
+    id: string,
+    patch: { displayName?: string; permissions?: AdminPermissions; isActive?: boolean; hourlyRate?: number | null },
+  ): Promise<void> {
     await db
       .update(adminUsers)
       .set({ ...patch, updatedAt: new Date().toISOString() })

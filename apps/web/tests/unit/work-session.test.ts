@@ -8,7 +8,11 @@ import {
   monthOf,
   monthRange,
   OWNER_WORKER_ID,
+  parseHourlyRate,
   parseLocalDateTime,
+  rateFrom,
+  sessionPay,
+  totalPay,
   sessionDurationMs,
   shiftMonth,
   toLocalDateTimeInput,
@@ -29,6 +33,7 @@ const session = (over: Partial<WorkSession>): WorkSession => ({
   storeName: "סניף א",
   startedAt: "2026-12-10 08:00:00",
   endedAt: "2026-12-10 10:00:00",
+  hourlyRate: null,
   editedByName: null,
   editedAt: null,
   ...over,
@@ -114,5 +119,23 @@ describe("work sessions", () => {
     expect(canSuperviseWork({ kind: "owner" })).toBe(true);
     expect(canSuperviseWork(mapper)).toBe(false);
     expect(canSuperviseWork({ ...mapper, permissions: { sections: ["staff"], storeIds: [] } })).toBe(true);
+  });
+
+  it("pays by the session's own rate, else the worker's current one", () => {
+    const rateOf = rateFrom(new Map([["u1", 50], ["u2", null]]));
+    expect(sessionPay(session({}), 0, rateOf)).toBe(100); // 2h at the current 50
+    expect(sessionPay(session({ hourlyRate: 40 }), 0, rateOf)).toBe(80); // kept snapshot wins
+    expect(sessionPay(session({ workerId: "u2" }), 0, rateOf)).toBeNull();
+    expect(totalPay([session({}), session({ id: "2", workerId: "u2" })], 0, rateOf)).toEqual({ pay: 100, unpricedMs: 2 * H });
+    expect(totalPay([session({ workerId: "u2" })], 0, rateOf).pay).toBeNull();
+    const [byWorker] = totalsByWorker([session({}), session({ id: "2", hourlyRate: 60 })], 0, rateOf);
+    expect(byWorker.pay).toBe(220);
+  });
+
+  it("parses an hourly rate", () => {
+    expect(parseHourlyRate("")).toEqual({ rate: null });
+    expect(parseHourlyRate(" 45,5 ")).toEqual({ rate: 45.5 });
+    expect(parseHourlyRate("-3")).toHaveProperty("error");
+    expect(parseHourlyRate("abc")).toHaveProperty("error");
   });
 });

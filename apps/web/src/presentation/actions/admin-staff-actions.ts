@@ -4,8 +4,9 @@ import { randomInt } from "crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { normalizePermissions, type AdminPermissions, type AdminPrincipal } from "@smartroute/core/domain/entities/admin-user";
+import { monthOf, monthRange, parseHourlyRate } from "@smartroute/core/domain/entities/work-session";
 import { generatePassword, hashPassword } from "@/src/infrastructure/auth/password";
-import { adminUserRepository, storeRepository } from "@/src/infrastructure/container";
+import { adminUserRepository, storeRepository, workSessionRepository } from "@/src/infrastructure/container";
 import { requireAdmin } from "@/src/presentation/auth/admin";
 
 /** What the panel shows once after issuing credentials - the password is never stored in the clear. */
@@ -71,7 +72,22 @@ export async function updateAdminUser(id: string, formData: FormData): Promise<v
     isActive = true;
     if (!permissions.sections.includes("staff")) permissions.sections.push("staff");
   }
-  await adminUserRepository.update(id, { ...(displayName ? { displayName } : {}), permissions, isActive });
+  // An invalid rate is left as it was (the field is a number input, so this is rare).
+  const parsedRate = parseHourlyRate(String(formData.get("hourlyRate") ?? ""));
+  const hourlyRate = "rate" in parsedRate ? parsedRate.rate : undefined;
+  const before = await adminUserRepository.findById(id);
+  await adminUserRepository.update(id, {
+    ...(displayName ? { displayName } : {}),
+    permissions,
+    isActive,
+    ...(hourlyRate !== undefined ? { hourlyRate } : {}),
+  });
+  // A new rate also prices this month's sessions (the open pay period); earlier months keep theirs.
+  if (before && hourlyRate !== undefined && hourlyRate !== before.hourlyRate) {
+    const thisMonth = monthRange(monthOf(Date.now()))!;
+    await workSessionRepository.setRateFrom(id, new Date(thisMonth.fromMs).toISOString(), hourlyRate);
+    revalidatePath("/admin", "layout");
+  }
   revalidatePath("/admin/staff");
   revalidatePath(`/admin/staff/${id}`);
 }

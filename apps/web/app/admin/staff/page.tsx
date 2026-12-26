@@ -2,9 +2,12 @@ import Link from "next/link";
 import type { AdminPermissions } from "@smartroute/core/domain/entities/admin-user";
 import {
   formatHoursMinutes,
+  formatShekels,
   monthOf,
   monthRange,
+  rateFrom,
   totalsByWorker,
+  type WorkTotal,
 } from "@smartroute/core/domain/entities/work-session";
 import { adminUserRepository, storeRepository, workSessionRepository } from "@/src/infrastructure/container";
 import { createAdminUser } from "@/src/presentation/actions/admin-staff-actions";
@@ -30,7 +33,8 @@ export default async function AdminStaffPage() {
     workSessionRepository.find({ from: new Date(thisMonth.fromMs).toISOString(), to: new Date(thisMonth.toMs).toISOString() }),
   ]);
   const storeNameById = new Map(stores.map((s) => [s.id, s.name]));
-  const monthMsByWorker = new Map(totalsByWorker(monthSessions, nowMs).map((t) => [t.key, t.totalMs]));
+  const rateOf = rateFrom(new Map(users.map((u) => [u.id, u.hourlyRate])));
+  const monthByWorker = new Map<string, WorkTotal>(totalsByWorker(monthSessions, nowMs, rateOf).map((t) => [t.key, t]));
 
   return (
     <div className="flex flex-col gap-6">
@@ -59,7 +63,9 @@ export default async function AdminStaffPage() {
             <div className="text-xs text-neutral-600">{summarize(user.permissions, storeNameById)}</div>
             <div className="text-xs text-neutral-400">
               {user.lastLoginAt ? `כניסה אחרונה: ${formatDateTime(user.lastLoginAt)}` : "עוד לא נכנס"}
-              {` · החודש: ${formatHoursMinutes(monthMsByWorker.get(user.id) ?? 0)} שעות`}
+              {` · החודש: ${formatHoursMinutes(monthByWorker.get(user.id)?.totalMs ?? 0)} שעות`}
+              {monthByWorker.get(user.id)?.pay != null && ` · ${formatShekels(monthByWorker.get(user.id)!.pay!)}`}
+              {user.hourlyRate !== null && ` · ${formatShekels(user.hourlyRate)} לשעה`}
             </div>
           </Link>
         ))}

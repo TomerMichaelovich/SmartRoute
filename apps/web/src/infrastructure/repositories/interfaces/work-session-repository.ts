@@ -31,5 +31,7 @@ export interface IWorkSessionRepository {
     patch: { startedAt: string; endedAt: string | null; storeId: string | null; storeName: string | null },
     editedByName: string,
   ): Promise<void>;
+  /** Reprices the worker's sessions that started at or after `from` (ISO). */
+  setRateFrom(workerId: string, from: string, hourlyRate: number | null): Promise<void>;
   delete(id: string): Promise<void>;
 }

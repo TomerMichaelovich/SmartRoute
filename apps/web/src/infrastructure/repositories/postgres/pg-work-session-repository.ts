@@ -15,6 +15,7 @@ function toWorkSession(row: Row): WorkSession {
     storeName: row.storeName,
     startedAt: row.startedAt,
     endedAt: row.endedAt,
+    hourlyRate: row.hourlyRate,
     editedByName: row.editedByName,
     editedAt: row.editedAt,
   };
@@ -90,6 +91,13 @@ export class PgWorkSessionRepository implements IWorkSessionRepository {
       .update(workSessions)
       .set({ ...patch, editedByName, editedAt: new Date().toISOString() })
       .where(eq(workSessions.id, id));
+  }
+
+  async setRateFrom(workerId: string, from: string, hourlyRate: number | null): Promise<void> {
+    await db
+      .update(workSessions)
+      .set({ hourlyRate })
+      .where(and(eq(workSessions.workerId, workerId), gte(workSessions.startedAt, from)));
   }
 
   async delete(id: string): Promise<void> {

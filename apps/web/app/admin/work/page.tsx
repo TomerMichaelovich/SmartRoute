@@ -2,21 +2,26 @@ import Link from "next/link";
 import {
   canSuperviseWork,
   formatDecimalHours,
+  formatShekels,
   formatHoursMinutes,
   LONG_SESSION_MS,
   monthOf,
   monthRange,
   OWNER_WORKER_ID,
   OWNER_WORKER_NAME,
+  rateFrom,
+  sessionPay,
   sessionDurationMs,
   shiftMonth,
   toEpochMs,
   toLocalDateTimeInput,
   totalDurationMs,
+  totalPay,
   totalsByStore,
   totalsByWorker,
   workerIdOf,
   WORK_TIME_ZONE,
+  type RateOf,
   type WorkSession,
   type WorkTotal,
 } from "@smartroute/core/domain/entities/work-session";
@@ -37,12 +42,33 @@ const hours = (ms: number) => (
   </span>
 );
 
-function TotalsTable({ title, totals, hrefOf }: { title: string; totals: WorkTotal[]; hrefOf?: (t: WorkTotal) => string }) {
+function TotalsTable({
+  title,
+  totals,
+  hrefOf,
+  payLabel = "שכר",
+}: {
+  title: string;
+  totals: WorkTotal[];
+  hrefOf?: (t: WorkTotal) => string;
+  payLabel?: string;
+}) {
   if (totals.length === 0) return null;
+  const showPay = totals.some((t) => t.pay !== null);
   return (
     <section className="flex flex-col gap-2 rounded-xl border border-neutral-200 bg-white p-4">
       <h2 className="text-base font-semibold text-neutral-900">{title}</h2>
       <table className="w-full text-sm">
+        {showPay && (
+          <thead>
+            <tr className="text-xs text-neutral-500">
+              <th />
+              <th />
+              <th className="pb-1 text-left font-normal">שעות</th>
+              <th className="pb-1 pr-3 text-left font-normal">{payLabel}</th>
+            </tr>
+          </thead>
+        )}
         <tbody>
           {totals.map((t) => (
             <tr key={t.key} className="border-t border-neutral-100 first:border-0">
@@ -57,6 +83,11 @@ function TotalsTable({ title, totals, hrefOf }: { title: string; totals: WorkTot
               </td>
               <td className="py-1.5 text-xs text-neutral-500">{t.sessionCount} משמרות</td>
               <td className="py-1.5 text-left font-semibold">{hours(t.totalMs)}</td>
+              {showPay && (
+                <td className="py-1.5 pr-3 text-left font-semibold text-emerald-700">
+                  {t.pay === null ? <span className="text-xs font-normal text-neutral-400">—</span> : formatShekels(t.pay)}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -80,7 +111,7 @@ export default async function AdminWorkPage({
   // A regular login only ever sees its own hours, whatever the URL says.
   const workerFilter = supervisor ? params.worker || undefined : workerIdOf(principal);
 
-  const [sessions, stores, adminUsers, openSessions, allSessions] = await Promise.all([
+  const [sessions, stores, adminUsers, openSessions, allSessions, self] = await Promise.all([
     workSessionRepository.find({
       workerId: workerFilter,
       from: new Date(range.fromMs).toISOString(),
@@ -91,7 +122,13 @@ export default async function AdminWorkPage({
     supervisor && !workerFilter ? workSessionRepository.findAllOpen() : Promise.resolve([]),
     // All-time per-branch totals answer "how long does mapping a branch take".
     supervisor ? workSessionRepository.find({ workerId: workerFilter }) : Promise.resolve([]),
+    // A worker sees their own pay, at their own rate.
+    !supervisor && principal.kind === "user" ? adminUserRepository.findById(principal.id) : Promise.resolve(null),
   ]);
+  // Sessions logged before a rate was set fall back to the worker's current rate.
+  const currentRates = new Map<string, number | null>(adminUsers.map((u) => [u.id, u.hourlyRate]));
+  if (self) currentRates.set(self.id, self.hourlyRate);
+  const rateOf = rateFrom(currentRates);
   const storeOptions = stores.map((s) => ({ id: s.id, name: s.name }));
 
   // Admin users, the owner, and anyone who worked this month but has since been deleted.
@@ -102,6 +139,7 @@ export default async function AdminWorkPage({
   const selectedWorkerName = workerFilter ? (workers.get(workerFilter) ?? sessions[0]?.workerName) : undefined;
 
   const total = totalDurationMs(sessions, nowMs);
+  const pay = totalPay(sessions, nowMs, rateOf);
   const workDays = new Set(sessions.map((s) => dateKeyFormat.format(toEpochMs(s.startedAt)))).size;
   const monthLabel = monthFormat.format(range.fromMs + 15 * 24 * 3_600_000);
   const hrefFor = (next: { month?: string; worker?: string }) => {
@@ -167,7 +205,22 @@ export default async function AdminWorkPage({
         <div className="w-32">
           <StatTile label="ימי עבודה" value={workDays} />
         </div>
+        {pay.pay !== null && (
+          <div className="w-44">
+            <StatTile label={supervisor && !workerFilter ? "עלות שכר החודש" : "שכר החודש"} value={formatShekels(pay.pay)} />
+          </div>
+        )}
       </div>
+      {pay.pay !== null && pay.unpricedMs > 0 && (
+        <p className="-mt-3 text-xs text-amber-700">
+          {formatHoursMinutes(pay.unpricedMs)} שעות לא נכללו בשכר: לעובד לא הוגדרה עלות שעה.
+        </p>
+      )}
+      {pay.pay === null && sessions.length > 0 && supervisor && (
+        <p className="-mt-3 text-xs text-neutral-500">
+          כדי לראות שכר, הגדירו עלות שעת עבודה בעמוד של העובד (משתמשי ניהול).
+        </p>
+      )}
 
       {openSessions.length > 0 && (
         <section className="flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
@@ -193,12 +246,18 @@ export default async function AdminWorkPage({
       {showWorker && (
         <TotalsTable
           title="לפי עובד (החודש)"
-          totals={totalsByWorker(sessions, nowMs).map((t) => ({ ...t, name: workers.get(t.key) ?? t.name }))}
+          totals={totalsByWorker(sessions, nowMs, rateOf).map((t) => ({ ...t, name: workers.get(t.key) ?? t.name }))}
           hrefOf={(t) => hrefFor({ worker: t.key })}
         />
       )}
-      <TotalsTable title="לפי סניף (החודש)" totals={totalsByStore(sessions, nowMs)} />
-      {supervisor && <TotalsTable title="לפי סניף (מכל הזמנים)" totals={totalsByStore(allSessions, nowMs)} />}
+      <TotalsTable
+        title="לפי סניף (החודש)"
+        totals={totalsByStore(sessions, nowMs, rateOf)}
+        payLabel={supervisor ? "עלות" : "שכר"}
+      />
+      {supervisor && (
+        <TotalsTable title="לפי סניף (מכל הזמנים)" totals={totalsByStore(allSessions, nowMs, rateOf)} payLabel="עלות" />
+      )}
 
       <section className="flex flex-col gap-2">
         <h2 className="text-base font-semibold text-neutral-900">משמרות</h2>
@@ -210,6 +269,7 @@ export default async function AdminWorkPage({
             nowMs={nowMs}
             showWorker={showWorker}
             supervisor={supervisor}
+            rateOf={rateOf}
             // A branch deleted since stays selectable on its own rows, so a correction doesn't drop it.
             stores={
               s.storeId && !storeOptions.some((o) => o.id === s.storeId)
@@ -238,11 +298,13 @@ function SessionRow({
   showWorker,
   supervisor,
   stores,
+  rateOf,
 }: {
   session: WorkSession;
   nowMs: number;
   showWorker: boolean;
   supervisor: boolean;
+  rateOf: RateOf;
   stores: { id: string; name: string }[];
 }) {
   const startMs = toEpochMs(s.startedAt);
@@ -250,6 +312,7 @@ function SessionRow({
   const duration = sessionDurationMs(s, nowMs);
   const crossesDay = endMs !== null && dateKeyFormat.format(startMs) !== dateKeyFormat.format(endMs);
   const long = endMs === null && duration > LONG_SESSION_MS;
+  const pay = sessionPay(s, nowMs, rateOf);
 
   const summary = (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -271,6 +334,7 @@ function SessionRow({
       <span className={`font-semibold ${endMs === null ? (long ? "text-amber-700" : "text-emerald-700") : "text-neutral-900"}`}>
         {formatHoursMinutes(duration)}
         {endMs === null && (long ? " · אולי שכח לסיים?" : " · בעבודה")}
+        {pay !== null && <span className="mr-2 text-xs font-normal text-emerald-700">{formatShekels(pay)}</span>}
       </span>
     </div>
   );

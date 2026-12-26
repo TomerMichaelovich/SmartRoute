@@ -42,7 +42,7 @@ export default async function AdminStaffUserPage({ params }: { params: Promise<{
 
       {/* key: after saving, the checkboxes re-render with what was stored. */}
       <form
-        key={JSON.stringify([user.permissions, user.isActive, user.displayName])}
+        key={JSON.stringify([user.permissions, user.isActive, user.displayName, user.hourlyRate])}
         action={updateAdminUser.bind(null, user.id)}
         className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4"
       >
@@ -51,6 +51,24 @@ export default async function AdminStaffUserPage({ params }: { params: Promise<{
         <label className="flex items-center gap-2 text-sm text-neutral-700">
           <input type="checkbox" name="isActive" defaultChecked={user.isActive} disabled={self} />
           משתמש פעיל (משתמש מושבת לא יכול להיכנס)
+        </label>
+        <label className="flex flex-col gap-1 text-sm text-neutral-700">
+          עלות שעת עבודה (₪)
+          <input
+            type="number"
+            name="hourlyRate"
+            min="0"
+            max="10000"
+            step="0.01"
+            inputMode="decimal"
+            defaultValue={user.hourlyRate ?? ""}
+            placeholder="ריק = לא מתוגמל לפי שעה"
+            className="w-48 rounded-lg border border-neutral-300 p-2"
+            dir="ltr"
+          />
+          <span className="text-xs text-neutral-500">
+            השכר מחושב לפי השעות בעמוד שעות העבודה. שינוי חל על משמרות החודש הנוכחי והלאה; חודשים קודמים נשארים בתעריף שלהם.
+          </span>
         </label>
         <AdminPermissionFields
           stores={stores.map((s) => ({ id: s.id, name: s.name, address: s.address }))}

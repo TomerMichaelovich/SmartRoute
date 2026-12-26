@@ -30,6 +30,8 @@ export interface WorkSession {
   startedAt: string;
   /** Null while the worker is clocked in. */
   endedAt: string | null;
+  /** The worker's hourly rate (₪) when logged; null = fall back to their current rate. */
+  hourlyRate: number | null;
   /** Who last corrected the times by hand, if anyone. */
   editedByName: string | null;
   editedAt: string | null;
@@ -59,36 +61,94 @@ export function sessionDurationMs(session: Pick<WorkSession, "startedAt" | "ende
 export const totalDurationMs = (sessions: WorkSession[], nowMs: number): number =>
   sessions.reduce((sum, s) => sum + sessionDurationMs(s, nowMs), 0);
 
-export interface WorkTotal {
+/** A session's rate: its own snapshot, else the worker's current one; null = unpaid by the hour. */
+export type RateOf = (session: WorkSession) => number | null;
+
+/** The rate a session was logged at, falling back to the worker's current rate. */
+export const rateFrom =
+  (currentRateByWorker: ReadonlyMap<string, number | null>): RateOf =>
+  (session) =>
+    session.hourlyRate ?? currentRateByWorker.get(session.workerId) ?? null;
+
+/** What a session costs (₪), or null when it has no rate. */
+export function sessionPay(session: WorkSession, nowMs: number, rateOf: RateOf): number | null {
+  const rate = rateOf(session);
+  return rate === null ? null : (sessionDurationMs(session, nowMs) / 3_600_000) * rate;
+}
+
+export interface PayTotal {
+  /** Sum over the sessions that have a rate; null when none has. */
+  pay: number | null;
+  /** Time in sessions without a rate - left out of `pay`. */
+  unpricedMs: number;
+}
+
+export function totalPay(sessions: WorkSession[], nowMs: number, rateOf: RateOf): PayTotal {
+  let pay: number | null = null;
+  let unpricedMs = 0;
+  for (const session of sessions) {
+    const p = sessionPay(session, nowMs, rateOf);
+    if (p === null) unpricedMs += sessionDurationMs(session, nowMs);
+    else pay = (pay ?? 0) + p;
+  }
+  return { pay, unpricedMs };
+}
+
+export interface WorkTotal extends PayTotal {
   key: string;
   name: string;
   totalMs: number;
   sessionCount: number;
 }
 
+const noRate: RateOf = () => null;
+
 function totalsBy(
   sessions: WorkSession[],
   nowMs: number,
+  rateOf: RateOf,
   keyOf: (s: WorkSession) => { key: string; name: string },
 ): WorkTotal[] {
-  const totals = new Map<string, WorkTotal>();
+  const groups = new Map<string, { key: string; name: string; sessions: WorkSession[] }>();
   for (const session of sessions) {
     const { key, name } = keyOf(session);
-    const total = totals.get(key) ?? { key, name, totalMs: 0, sessionCount: 0 };
-    total.totalMs += sessionDurationMs(session, nowMs);
-    total.sessionCount += 1;
-    totals.set(key, total);
+    const group = groups.get(key) ?? { key, name, sessions: [] };
+    group.sessions.push(session);
+    groups.set(key, group);
   }
-  return [...totals.values()].sort((a, b) => b.totalMs - a.totalMs);
+  return [...groups.values()]
+    .map(({ key, name, sessions: group }) => ({
+      key,
+      name,
+      totalMs: totalDurationMs(group, nowMs),
+      sessionCount: group.length,
+      ...totalPay(group, nowMs, rateOf),
+    }))
+    .sort((a, b) => b.totalMs - a.totalMs);
 }
 
 /** Per worker, longest first. The name is the most recent session's. */
-export const totalsByWorker = (sessions: WorkSession[], nowMs: number): WorkTotal[] =>
-  totalsBy(sessions, nowMs, (s) => ({ key: s.workerId, name: s.workerName }));
+export const totalsByWorker = (sessions: WorkSession[], nowMs: number, rateOf: RateOf = noRate): WorkTotal[] =>
+  totalsBy(sessions, nowMs, rateOf, (s) => ({ key: s.workerId, name: s.workerName }));
 
 /** Per branch, longest first; general work (no branch) is keyed "". */
-export const totalsByStore = (sessions: WorkSession[], nowMs: number): WorkTotal[] =>
-  totalsBy(sessions, nowMs, (s) => ({ key: s.storeId ?? "", name: s.storeName ?? "כללי (ללא סניף)" }));
+export const totalsByStore = (sessions: WorkSession[], nowMs: number, rateOf: RateOf = noRate): WorkTotal[] =>
+  totalsBy(sessions, nowMs, rateOf, (s) => ({ key: s.storeId ?? "", name: s.storeName ?? "כללי (ללא סניף)" }));
+
+const shekelFormat = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS", maximumFractionDigits: 2 });
+
+/** "‏1,234.50 ₪" */
+export const formatShekels = (amount: number): string => shekelFormat.format(Math.round(amount * 100) / 100);
+
+/** An hourly rate typed in a form: "" = none; null result + error for anything else invalid. */
+export function parseHourlyRate(raw: string): { rate: number | null } | { error: string } {
+  const trimmed = raw.trim().replace(",", ".");
+  if (!trimmed) return { rate: null };
+  const rate = Number(trimmed);
+  if (!Number.isFinite(rate) || rate < 0) return { error: "עלות שעה: מספר חיובי בשקלים" };
+  if (rate > 10_000) return { error: "עלות שעה: עד 10,000 ₪" };
+  return { rate: Math.round(rate * 100) / 100 };
+}
 
 /** "3:07" - hours and minutes, for a clock-like read. */
 export function formatHoursMinutes(ms: number): string {

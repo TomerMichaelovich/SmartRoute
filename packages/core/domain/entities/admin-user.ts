@@ -24,6 +24,8 @@ export interface AdminUser {
   permissions: AdminPermissions;
   isActive: boolean;
   sessionVersion: number;
+  /** What an hour of their work costs (₪), or null when not paid by the hour. */
+  hourlyRate: number | null;
   lastLoginAt: string | null;
   createdAt: string;
 }

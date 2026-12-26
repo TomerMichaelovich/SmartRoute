@@ -69,6 +69,8 @@ export const adminUsers = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     // Part of the session token: bumping it (password reset) logs out every open session.
     sessionVersion: integer("session_version").notNull().default(1),
+    // What an hour of their work costs, in shekels; null = not paid by the hour.
+    hourlyRate: doublePrecision("hourly_rate"),
     lastLoginAt: timestamp("last_login_at", { mode: "string" }),
     createdAt: timestamp("created_at", { mode: "string" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { mode: "string" }).notNull().defaultNow(),
@@ -93,6 +95,9 @@ export const workSessions = pgTable(
     storeName: text("store_name"),
     startedAt: timestamp("started_at", { mode: "string" }).notNull(),
     endedAt: timestamp("ended_at", { mode: "string" }),
+    // The worker's hourly rate (₪) when the session was logged, so raising it later
+    // doesn't reprice months already paid. Null = use the worker's current rate.
+    hourlyRate: doublePrecision("hourly_rate"),
     // Set when a supervisor corrected the row by hand.
     editedByName: text("edited_by_name"),
     editedAt: timestamp("edited_at", { mode: "string" }),

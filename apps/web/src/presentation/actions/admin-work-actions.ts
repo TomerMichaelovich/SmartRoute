@@ -48,6 +48,8 @@ export async function startWork(formData: FormData): Promise<void> {
   const principal = await requireAdminLogin();
   const store = await storeFromForm(formData, principal);
   if ("error" in store) throw new Error(store.error);
+  // The rate at clock-in is kept on the session, so a later raise doesn't reprice paid months.
+  const worker = principal.kind === "user" ? await adminUserRepository.findById(principal.id) : null;
   await workSessionRepository.create({
     id: crypto.randomUUID(),
     workerId: workerIdOf(principal),
@@ -55,6 +57,7 @@ export async function startWork(formData: FormData): Promise<void> {
     ...store,
     startedAt: new Date().toISOString(),
     endedAt: null,
+    hourlyRate: worker?.hourlyRate ?? null,
   });
   refresh();
 }
@@ -114,12 +117,14 @@ export async function addWorkSession(_prev: WorkSessionFormState, formData: Form
   const principal = await requireSupervisor();
   const workerId = String(formData.get("workerId") ?? "");
   let workerName: string;
+  let hourlyRate: number | null = null;
   if (workerId === OWNER_WORKER_ID) {
     workerName = OWNER_WORKER_NAME;
   } else {
     const worker = workerId ? await adminUserRepository.findById(workerId) : null;
     if (!worker) return { status: "error", message: "יש לבחור עובד" };
     workerName = worker.displayName;
+    hourlyRate = worker.hourlyRate;
   }
   const times = timesFromForm(formData, false);
   if ("error" in times) return { status: "error", message: times.error };
@@ -131,6 +136,7 @@ export async function addWorkSession(_prev: WorkSessionFormState, formData: Form
     workerName,
     ...store,
     ...times,
+    hourlyRate,
     editedByName: workerNameOf(principal),
   });
   refresh();
