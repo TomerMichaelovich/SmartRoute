@@ -24,7 +24,11 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "blockedPermissions": ["android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_BACKGROUND_LOCATION"],
+      "blockedPermissions": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "intentFilters": [
         {
           "action": "VIEW",
@@ -77,7 +81,8 @@
         "expo-image-picker",
         {
           "photosPermission": "NAVIO צריכה גישה לתמונות כדי לקרוא רשימת קניות מתמונה.",
-          "cameraPermission": "NAVIO צריכה גישה למצלמה כדי לצלם רשימת קניות."
+          "cameraPermission": "NAVIO צריכה גישה למצלמה כדי לצלם רשימת קניות.",
+          "microphonePermission": false
         }
       ],
       [
