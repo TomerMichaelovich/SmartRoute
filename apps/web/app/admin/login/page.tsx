@@ -28,7 +28,6 @@ export default async function AdminLoginPage({
           required
           className="rounded-lg border border-neutral-300 p-2"
         />
-        <p className="text-xs text-neutral-500">כניסת בעלים: השאירו את שם המשתמש ריק.</p>
         {error && <p className="text-sm text-red-600">שם משתמש או סיסמה שגויים</p>}
         <button
           type="submit"
