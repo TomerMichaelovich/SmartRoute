@@ -7,7 +7,10 @@ import {
   OWNER_WORKER_ID,
   OWNER_WORKER_NAME,
   parseLocalDateTime,
+  parseWorkTask,
+  sameTask,
   validateSessionTimes,
+  type WorkTask,
   workerIdOf,
   workerNameOf,
 } from "@smartroute/core/domain/entities/work-session";
@@ -37,17 +40,29 @@ async function storeFromForm(
   return { storeId: store.id, storeName: store.name };
 }
 
+/** The task picked in a form (fields taskKind, taskNote). */
+const taskFromForm = (formData: FormData): WorkTask | { error: string } =>
+  parseWorkTask(String(formData.get("taskKind") ?? ""), String(formData.get("taskNote") ?? ""));
+
+/** Result shown in the clock bar when clocking in or switching task fails. */
+export type WorkClockState = { status: "error"; message: string } | null;
+
 async function requireSupervisor(): Promise<AdminPrincipal> {
   const principal = await requireAdminLogin();
   if (!canSuperviseWork(principal)) throw new Error("Unauthorized");
   return principal;
 }
 
-/** Clock in - the start time is the server's, not the browser's. A second clock-in while working does nothing. */
-export async function startWork(formData: FormData): Promise<void> {
+/**
+ * Clock in on a task - the start time is the server's, not the browser's.
+ * A second clock-in while working does nothing.
+ */
+export async function startWork(_prev: WorkClockState, formData: FormData): Promise<WorkClockState> {
   const principal = await requireAdminLogin();
+  const task = taskFromForm(formData);
+  if ("error" in task) return { status: "error", message: task.error };
   const store = await storeFromForm(formData, principal);
-  if ("error" in store) throw new Error(store.error);
+  if ("error" in store) return { status: "error", message: store.error };
   // The rate at clock-in is kept on the session, so a later raise doesn't reprice paid months.
   const worker = principal.kind === "user" ? await adminUserRepository.findById(principal.id) : null;
   await workSessionRepository.create({
@@ -58,8 +73,30 @@ export async function startWork(formData: FormData): Promise<void> {
     startedAt: new Date().toISOString(),
     endedAt: null,
     hourlyRate: worker?.hourlyRate ?? null,
+    ...task,
   });
   refresh();
+  return null;
+}
+
+/**
+ * Move on to another task without clocking out: the running session ends now
+ * and a new one starts on the same branch, so each task keeps its own time.
+ */
+export async function switchWorkTask(_prev: WorkClockState, formData: FormData): Promise<WorkClockState> {
+  const principal = await requireAdminLogin();
+  const task = taskFromForm(formData);
+  if ("error" in task) return { status: "error", message: task.error };
+  const workerId = workerIdOf(principal);
+  const open = await workSessionRepository.findOpen(workerId);
+  if (!open) {
+    refresh();
+    return { status: "error", message: "השעון לא פועל - התחילו עבודה מחדש" };
+  }
+  if (sameTask(open, task)) return null;
+  await workSessionRepository.switchTask(workerId, new Date().toISOString(), task, crypto.randomUUID());
+  refresh();
+  return null;
 }
 
 /** Clock out of the running session, if there is one. */
@@ -101,7 +138,11 @@ export async function updateWorkSession(
   const unchanged = String(formData.get("storeId") ?? "") === (existing.storeId ?? "");
   const store = unchanged ? { storeId: existing.storeId, storeName: existing.storeName } : await storeFromForm(formData, null);
   if ("error" in store) return { status: "error", message: store.error };
-  await workSessionRepository.update(id, { ...times, ...store }, workerNameOf(principal));
+  // A session from before tasks may stay without one; once set, a task can be changed but not cleared.
+  const keepsNoTask = !existing.taskKind && !formData.get("taskKind");
+  const task = keepsNoTask ? { taskKind: null, taskNote: null } : taskFromForm(formData);
+  if ("error" in task) return { status: "error", message: task.error };
+  await workSessionRepository.update(id, { ...times, ...store, ...task }, workerNameOf(principal));
   refresh();
   return { status: "saved" };
 }
@@ -128,6 +169,8 @@ export async function addWorkSession(_prev: WorkSessionFormState, formData: Form
   }
   const times = timesFromForm(formData, false);
   if ("error" in times) return { status: "error", message: times.error };
+  const task = taskFromForm(formData);
+  if ("error" in task) return { status: "error", message: task.error };
   const store = await storeFromForm(formData, null);
   if ("error" in store) return { status: "error", message: store.error };
   await workSessionRepository.create({
@@ -137,6 +180,7 @@ export async function addWorkSession(_prev: WorkSessionFormState, formData: Form
     ...store,
     ...times,
     hourlyRate,
+    ...task,
     editedByName: workerNameOf(principal),
   });
   refresh();

@@ -16,12 +16,15 @@ import {
   toEpochMs,
   toLocalDateTimeInput,
   totalDurationMs,
+  taskLabel,
   totalPay,
   totalsByStore,
+  totalsByTask,
   totalsByWorker,
   workerIdOf,
   WORK_TIME_ZONE,
   type RateOf,
+  type TaskTotal,
   type WorkSession,
   type WorkTotal,
 } from "@smartroute/core/domain/entities/work-session";
@@ -92,6 +95,42 @@ function TotalsTable({
           ))}
         </tbody>
       </table>
+    </section>
+  );
+}
+
+/** Hours per task, with how long a task takes on average - the point of tagging sessions. */
+function TaskTotalsTable({ title, totals }: { title: string; totals: TaskTotal[] }) {
+  // Nothing to compare until some session has a task.
+  if (!totals.some((t) => t.averageMs !== null)) return null;
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-neutral-200 bg-white p-4">
+      <h2 className="text-base font-semibold text-neutral-900">{title}</h2>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-xs text-neutral-500">
+            <th />
+            <th className="pb-1 text-right font-normal">פעמים</th>
+            <th className="pb-1 text-left font-normal">שעות</th>
+            <th className="pb-1 pr-3 text-left font-normal">ממוצע לפעם</th>
+          </tr>
+        </thead>
+        <tbody>
+          {totals.map((t) => (
+            <tr key={t.key} className="border-t border-neutral-100 first:border-0">
+              <td className={`py-1.5 ${t.averageMs === null ? "text-neutral-500" : ""}`}>{t.name}</td>
+              <td className="py-1.5 text-xs text-neutral-500">{t.sessionCount}</td>
+              <td className="py-1.5 text-left font-semibold">{hours(t.totalMs)}</td>
+              <td className="py-1.5 pr-3 text-left font-semibold">
+                {t.averageMs === null ? <span className="text-xs font-normal text-neutral-400">—</span> : formatHoursMinutes(t.averageMs)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-neutral-500">
+        &quot;פעם&quot; היא קטע עבודה אחד על המשימה, מהתחלה או החלפה ועד סיום או החלפה. משמרות מלפני שנוספו משימות מופיעות כ&quot;ללא משימה&quot; ולא נכנסות לממוצע.
+      </p>
     </section>
   );
 }
@@ -231,7 +270,7 @@ export default async function AdminWorkPage({
               <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>
                   <span className="font-semibold">{s.workerName}</span>
-                  <span className="text-xs text-emerald-800"> · {s.storeName ?? "כללי"} · מאז {timeFormat.format(toEpochMs(s.startedAt))}</span>
+                  <span className="text-xs text-emerald-800"> · {taskLabel(s)} · {s.storeName ?? "כללי"} · מאז {timeFormat.format(toEpochMs(s.startedAt))}</span>
                 </span>
                 <span className={elapsed > LONG_SESSION_MS ? "font-semibold text-amber-700" : "font-semibold"}>
                   {formatHoursMinutes(elapsed)}
@@ -250,6 +289,8 @@ export default async function AdminWorkPage({
           hrefOf={(t) => hrefFor({ worker: t.key })}
         />
       )}
+      <TaskTotalsTable title="לפי משימה (החודש)" totals={totalsByTask(sessions, nowMs)} />
+      {supervisor && <TaskTotalsTable title="לפי משימה (מכל הזמנים)" totals={totalsByTask(allSessions, nowMs)} />}
       <TotalsTable
         title="לפי סניף (החודש)"
         totals={totalsByStore(sessions, nowMs, rateOf)}
@@ -327,7 +368,7 @@ function SessionRow({
         </span>
         <span className="text-xs text-neutral-500">
           {showWorker && `${s.workerName} · `}
-          {s.storeName ?? "כללי"}
+          {taskLabel(s)} · {s.storeName ?? "כללי"}
           {s.editedByName && ` · תוקן ע״י ${s.editedByName}`}
         </span>
       </div>
@@ -350,6 +391,8 @@ function SessionRow({
         startedAt={toLocalDateTimeInput(startMs)}
         endedAt={endMs === null ? "" : toLocalDateTimeInput(endMs)}
         storeId={s.storeId ?? ""}
+        taskKind={s.taskKind}
+        taskNote={s.taskNote}
         isOpen={endMs === null}
         updateWorkSession={updateWorkSession.bind(null, s.id)}
         deleteWorkSession={deleteWorkSession.bind(null, s.id)}

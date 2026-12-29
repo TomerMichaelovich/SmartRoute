@@ -98,6 +98,11 @@ export const workSessions = pgTable(
     // The worker's hourly rate (₪) when the session was logged, so raising it later
     // doesn't reprice months already paid. Null = use the worker's current rate.
     hourlyRate: doublePrecision("hourly_rate"),
+    // What was worked on: "mapping" | "map_prep" | "other" (WORK_TASK_KINDS);
+    // null on rows from before tasks. task_note is the text of an "other" task.
+    // Switching task mid-shift closes the row and opens a new one.
+    taskKind: text("task_kind"),
+    taskNote: text("task_note"),
     // Set when a supervisor corrected the row by hand.
     editedByName: text("edited_by_name"),
     editedAt: timestamp("edited_at", { mode: "string" }),

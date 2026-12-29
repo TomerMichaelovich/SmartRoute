@@ -32,10 +32,59 @@ export interface WorkSession {
   endedAt: string | null;
   /** The worker's hourly rate (₪) when logged; null = fall back to their current rate. */
   hourlyRate: number | null;
+  /** What was worked on; null on sessions logged before tasks existed. */
+  taskKind: WorkTaskKind | null;
+  /** The free-text task, for taskKind "other" only. */
+  taskNote: string | null;
   /** Who last corrected the times by hand, if anyone. */
   editedByName: string | null;
   editedAt: string | null;
 }
+
+// --- Tasks ----------------------------------------------------------------
+// Each session records the task worked on, so the hours page can tell how long
+// a kind of work takes. Switching task mid-shift ends the session and starts a
+// new one, so every session has exactly one task.
+
+export const WORK_TASK_KINDS = ["mapping", "map_prep", "other"] as const;
+export type WorkTaskKind = (typeof WORK_TASK_KINDS)[number];
+
+export const WORK_TASK_LABELS: Record<WorkTaskKind, string> = {
+  mapping: "מיפוי סניף",
+  map_prep: "הכנת מפה",
+  other: "אחר",
+};
+
+export const NO_TASK_LABEL = "ללא משימה";
+export const TASK_NOTE_MAX_LENGTH = 80;
+
+export const isWorkTaskKind = (value: unknown): value is WorkTaskKind =>
+  typeof value === "string" && (WORK_TASK_KINDS as readonly string[]).includes(value);
+
+export interface WorkTask {
+  taskKind: WorkTaskKind;
+  taskNote: string | null;
+}
+
+/** The task picked in a form. "other" needs a description; the others drop any note. */
+export function parseWorkTask(kind: string, note: string): WorkTask | { error: string } {
+  if (!isWorkTaskKind(kind)) return { error: "יש לבחור משימה" };
+  if (kind !== "other") return { taskKind: kind, taskNote: null };
+  const text = note.trim().replace(/\s+/g, " ");
+  if (!text) return { error: "יש לכתוב מה המשימה" };
+  if (text.length > TASK_NOTE_MAX_LENGTH) return { error: `תיאור המשימה: עד ${TASK_NOTE_MAX_LENGTH} תווים` };
+  return { taskKind: kind, taskNote: text };
+}
+
+/** "מיפוי סניף", the free text of an "other" task, or "ללא משימה". */
+export function taskLabel(task: { taskKind: WorkTaskKind | null; taskNote: string | null }): string {
+  if (!task.taskKind) return NO_TASK_LABEL;
+  if (task.taskKind === "other") return task.taskNote || WORK_TASK_LABELS.other;
+  return WORK_TASK_LABELS[task.taskKind];
+}
+
+export const sameTask = (a: { taskKind: WorkTaskKind | null; taskNote: string | null }, b: WorkTask): boolean =>
+  a.taskKind === b.taskKind && (a.taskKind !== "other" || (a.taskNote ?? "") === (b.taskNote ?? ""));
 
 export const workerIdOf = (principal: AdminPrincipal): string =>
   principal.kind === "owner" ? OWNER_WORKER_ID : principal.id;
@@ -134,6 +183,22 @@ export const totalsByWorker = (sessions: WorkSession[], nowMs: number, rateOf: R
 /** Per branch, longest first; general work (no branch) is keyed "". */
 export const totalsByStore = (sessions: WorkSession[], nowMs: number, rateOf: RateOf = noRate): WorkTotal[] =>
   totalsBy(sessions, nowMs, rateOf, (s) => ({ key: s.storeId ?? "", name: s.storeName ?? "כללי (ללא סניף)" }));
+
+export interface TaskTotal extends WorkTotal {
+  /** Mean session length; null for sessions with no task (kept out of averages). */
+  averageMs: number | null;
+}
+
+/**
+ * Per task, longest first. "Other" tasks group by their text (case and spacing
+ * ignored), so a recurring one gets its own row; sessions with no task share
+ * one row keyed "" and have no average.
+ */
+export const totalsByTask = (sessions: WorkSession[], nowMs: number, rateOf: RateOf = noRate): TaskTotal[] =>
+  totalsBy(sessions, nowMs, rateOf, (s) => ({
+    key: !s.taskKind ? "" : s.taskKind === "other" ? `other:${(s.taskNote ?? "").toLowerCase()}` : s.taskKind,
+    name: taskLabel(s),
+  })).map((t) => ({ ...t, averageMs: t.key === "" ? null : t.totalMs / t.sessionCount }));
 
 const shekelFormat = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS", maximumFractionDigits: 2 });
 

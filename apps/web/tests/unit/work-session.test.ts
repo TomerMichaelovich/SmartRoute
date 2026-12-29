@@ -10,7 +10,11 @@ import {
   OWNER_WORKER_ID,
   parseHourlyRate,
   parseLocalDateTime,
+  parseWorkTask,
   rateFrom,
+  sameTask,
+  taskLabel,
+  totalsByTask,
   sessionPay,
   totalPay,
   sessionDurationMs,
@@ -34,6 +38,8 @@ const session = (over: Partial<WorkSession>): WorkSession => ({
   startedAt: "2026-12-10 08:00:00",
   endedAt: "2026-12-10 10:00:00",
   hourlyRate: null,
+  taskKind: "mapping",
+  taskNote: null,
   editedByName: null,
   editedAt: null,
   ...over,
@@ -137,5 +143,44 @@ describe("work sessions", () => {
     expect(parseHourlyRate(" 45,5 ")).toEqual({ rate: 45.5 });
     expect(parseHourlyRate("-3")).toHaveProperty("error");
     expect(parseHourlyRate("abc")).toHaveProperty("error");
+  });
+});
+
+describe("work tasks", () => {
+  it("requires a task, and a description for \"other\"", () => {
+    expect(parseWorkTask("", "")).toEqual({ error: "יש לבחור משימה" });
+    expect(parseWorkTask("nonsense", "")).toEqual({ error: "יש לבחור משימה" });
+    expect(parseWorkTask("mapping", "ignored")).toEqual({ taskKind: "mapping", taskNote: null });
+    expect(parseWorkTask("other", "   ")).toEqual({ error: "יש לכתוב מה המשימה" });
+    expect(parseWorkTask("other", "  צילום   מדפים ")).toEqual({ taskKind: "other", taskNote: "צילום מדפים" });
+    expect(parseWorkTask("other", "א".repeat(81))).toHaveProperty("error");
+  });
+
+  it("labels tasks, with sessions from before tasks as ללא משימה", () => {
+    expect(taskLabel({ taskKind: "map_prep", taskNote: null })).toBe("הכנת מפה");
+    expect(taskLabel({ taskKind: "other", taskNote: "צילום מדפים" })).toBe("צילום מדפים");
+    expect(taskLabel({ taskKind: null, taskNote: null })).toBe("ללא משימה");
+  });
+
+  it("compares tasks, other ones by their text", () => {
+    expect(sameTask({ taskKind: "mapping", taskNote: null }, { taskKind: "mapping", taskNote: null })).toBe(true);
+    expect(sameTask({ taskKind: null, taskNote: null }, { taskKind: "mapping", taskNote: null })).toBe(false);
+    expect(sameTask({ taskKind: "other", taskNote: "א" }, { taskKind: "other", taskNote: "ב" })).toBe(false);
+  });
+
+  it("totals and averages per task, keeping untasked sessions out of averages", () => {
+    const sessions = [
+      session({ id: "1" }), // mapping, 2h
+      session({ id: "2", startedAt: "2026-12-11 08:00:00", endedAt: "2026-12-11 12:00:00" }), // mapping, 4h
+      session({ id: "3", taskKind: "other", taskNote: "צילום", endedAt: "2026-12-10 09:00:00" }), // 1h
+      session({ id: "4", taskKind: "other", taskNote: "צילום", endedAt: "2026-12-10 08:30:00" }), // 0.5h, same text
+      session({ id: "5", taskKind: null, endedAt: "2026-12-10 18:00:00" }), // no task, 10h
+    ];
+    const byTask = totalsByTask(sessions, 0);
+    expect(byTask.map((t) => [t.name, t.totalMs, t.sessionCount, t.averageMs])).toEqual([
+      ["ללא משימה", 10 * H, 1, null],
+      ["מיפוי סניף", 6 * H, 2, 3 * H],
+      ["צילום", 1.5 * H, 2, 0.75 * H],
+    ]);
   });
 });

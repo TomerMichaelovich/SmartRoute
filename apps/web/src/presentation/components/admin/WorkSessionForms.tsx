@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
+import type { WorkTaskKind } from "@smartroute/core/domain/entities/work-session";
 import type { WorkSessionFormState } from "@/src/presentation/actions/admin-work-actions";
+import { TaskPicker } from "./TaskPicker";
 
 type StoreOption = { id: string; name: string };
 
@@ -38,6 +40,9 @@ interface EditWorkSessionFormProps {
   startedAt: string;
   endedAt: string;
   storeId: string;
+  /** null on a session from before tasks. */
+  taskKind: WorkTaskKind | null;
+  taskNote: string | null;
   isOpen: boolean;
   updateWorkSession: (prev: WorkSessionFormState, formData: FormData) => Promise<WorkSessionFormState>;
   deleteWorkSession: () => Promise<void>;
@@ -49,6 +54,8 @@ export function EditWorkSessionForm({
   startedAt,
   endedAt,
   storeId,
+  taskKind,
+  taskNote,
   isOpen,
   updateWorkSession,
   deleteWorkSession,
@@ -65,6 +72,7 @@ export function EditWorkSessionForm({
           סיום{isOpen && " (ריק = עדיין בעבודה)"}
           <input type="datetime-local" name="endedAt" defaultValue={endedAt} required={!isOpen} className={inputClass} />
         </label>
+        <TaskPicker variant="form" defaultKind={taskKind ?? ""} defaultNote={taskNote ?? ""} allowNone={taskKind === null} />
         <StoreSelect stores={stores} defaultValue={storeId} />
         <button type="submit" disabled={pending} className="rounded-lg bg-cyan-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60">
           {pending ? "שומר..." : "שמור תיקון"}
@@ -121,6 +129,7 @@ export function AddWorkSessionForm({ stores, workers, defaultWorkerId, addWorkSe
           סיום
           <input type="datetime-local" name="endedAt" required className={inputClass} />
         </label>
+        <TaskPicker variant="form" />
         <StoreSelect stores={stores} defaultValue="" />
         <button type="submit" disabled={pending} className="rounded-lg bg-cyan-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60">
           {pending ? "מוסיף..." : "הוסף"}

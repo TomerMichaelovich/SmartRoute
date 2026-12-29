@@ -1,10 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { canMapStore, hasSection, type AdminPrincipal, type AdminSection } from "@smartroute/core/domain/entities/admin-user";
-import { toEpochMs, workerIdOf } from "@smartroute/core/domain/entities/work-session";
+import { taskLabel, toEpochMs, workerIdOf } from "@smartroute/core/domain/entities/work-session";
 import { storeRepository, workSessionRepository } from "@/src/infrastructure/container";
 import { logout } from "@/src/presentation/actions/admin-auth-actions";
-import { startWork, stopWork } from "@/src/presentation/actions/admin-work-actions";
+import { startWork, stopWork, switchWorkTask } from "@/src/presentation/actions/admin-work-actions";
 import { getAdminPrincipal } from "@/src/presentation/auth/admin";
 import { WorkClock } from "@/src/presentation/components/admin/WorkClock";
 
@@ -25,10 +25,11 @@ async function WorkClockBar({ principal }: { principal: AdminPrincipal }) {
   if (open) {
     return (
       <WorkClock
-        running={{ startedAtMs: toEpochMs(open.startedAt), storeName: open.storeName }}
+        running={{ startedAtMs: toEpochMs(open.startedAt), storeName: open.storeName, taskLabel: taskLabel(open) }}
         stores={[]}
         defaultStoreId=""
         startWork={startWork}
+        switchWorkTask={switchWorkTask}
         stopWork={stopWork}
       />
     );
@@ -38,7 +39,7 @@ async function WorkClockBar({ principal }: { principal: AdminPrincipal }) {
   // Default to the branch worked on last time; a mapper with one branch gets it preselected.
   const defaultStoreId =
     latest?.storeId && mine.some((s) => s.id === latest.storeId) ? latest.storeId : mine.length === 1 ? mine[0].id : "";
-  return <WorkClock running={null} stores={mine} defaultStoreId={defaultStoreId} startWork={startWork} stopWork={stopWork} />;
+  return <WorkClock running={null} stores={mine} defaultStoreId={defaultStoreId} startWork={startWork} switchWorkTask={switchWorkTask} stopWork={stopWork} />;
 }
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {

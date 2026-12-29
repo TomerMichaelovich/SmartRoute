@@ -1,5 +1,5 @@
-import { and, desc, eq, gte, isNull, lt, type SQL } from "drizzle-orm";
-import type { WorkSession } from "@smartroute/core/domain/entities/work-session";
+import { and, desc, eq, gte, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { isWorkTaskKind, type WorkSession, type WorkTask } from "@smartroute/core/domain/entities/work-session";
 import { db } from "../../db/client";
 import { workSessions } from "../../db/schema";
 import type { IWorkSessionRepository, WorkSessionFilter } from "../interfaces/work-session-repository";
@@ -16,6 +16,9 @@ function toWorkSession(row: Row): WorkSession {
     startedAt: row.startedAt,
     endedAt: row.endedAt,
     hourlyRate: row.hourlyRate,
+    // An unknown kind (written by newer code, say) reads as no task rather than breaking the page.
+    taskKind: isWorkTaskKind(row.taskKind) ? row.taskKind : null,
+    taskNote: row.taskNote,
     editedByName: row.editedByName,
     editedAt: row.editedAt,
   };
@@ -82,9 +85,36 @@ export class PgWorkSessionRepository implements IWorkSessionRepository {
     return row ? toWorkSession(row) : null;
   }
 
+  async switchTask(workerId: string, at: string, next: WorkTask, newId: string): Promise<boolean> {
+    // One statement: close the running row and open its successor on the same
+    // branch and rate. The insert reads from the closed row, so nothing opens when
+    // the worker was clocked out meanwhile (another tab), and closing it first frees
+    // the one-open-session index for the new row.
+    const result = await db.execute(sql`
+      WITH closed AS (
+        UPDATE work_sessions SET ended_at = ${at}
+        WHERE worker_id = ${workerId} AND ended_at IS NULL
+        RETURNING worker_id, worker_name, store_id, store_name, hourly_rate
+      )
+      INSERT INTO work_sessions (id, worker_id, worker_name, store_id, store_name, started_at, ended_at, hourly_rate, task_kind, task_note)
+      -- Casts: parameters in a SELECT list would otherwise be typed text.
+      SELECT ${newId}::text, worker_id, worker_name, store_id, store_name, ${at}::timestamp, NULL, hourly_rate,
+             ${next.taskKind}::text, ${next.taskNote}::text
+      FROM closed
+      RETURNING id`);
+    return result.rows.length > 0;
+  }
+
   async update(
     id: string,
-    patch: { startedAt: string; endedAt: string | null; storeId: string | null; storeName: string | null },
+    patch: {
+      startedAt: string;
+      endedAt: string | null;
+      storeId: string | null;
+      storeName: string | null;
+      taskKind: WorkTask["taskKind"] | null;
+      taskNote: string | null;
+    },
     editedByName: string,
   ): Promise<void> {
     await db
