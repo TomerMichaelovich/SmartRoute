@@ -59,7 +59,10 @@ export async function PATCH(
     await shoppingListRepository.setItemPlaceChoice(list.id, itemId, parsed.data.placeChoice);
   }
 
-  notifyListChanged(list, access.user?.id);
+  // Ticks while shopping (taken / not found) aren't on the home-screen widget, so they
+  // wake nobody's phone; participants with the app open pick them up by polling.
+  const onlyProgress = Object.keys(parsed.data).every((key) => key === "checked" || key === "notFound");
+  if (!onlyProgress) notifyListChanged(list, access.user?.id);
   const updated = await shoppingListRepository.findById(list.id);
   return NextResponse.json({ list: updated });
 }

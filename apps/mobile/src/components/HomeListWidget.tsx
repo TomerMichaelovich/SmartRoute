@@ -8,11 +8,13 @@ import { resolveBeforeBranch } from "@smartroute/core/application/classification
 import type { LineKind } from "@smartroute/core/application/routing/product-kind";
 import { findDuplicateLine, splitDuplicateLines } from "@smartroute/core/application/shopping-list/duplicate-line";
 import { normalizeShareCode } from "@smartroute/core/application/shopping-list/generate-share-code";
+import { listItemCheckState, listProgress } from "@smartroute/core/application/shopping-list/shared-checks";
 import type { Product } from "@smartroute/core/domain/entities/product";
 import type { ShoppingList } from "@smartroute/core/domain/entities/shopping-list";
 import { he } from "@smartroute/core/i18n/he";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/Button";
+import { ProgressBar } from "@/components/ProgressBar";
 import { PhotoListModal, type PhotoListStage } from "@/components/PhotoListModal";
 import { useDuplicateConfirm } from "@/components/DuplicateItemModal";
 import { RenameListModal } from "@/components/RenameListModal";
@@ -277,6 +279,14 @@ export function HomeListWidget({
       return () => clearInterval(interval);
     }, [hasShared, applyMine]),
   );
+
+  // "Now" for telling a shopping trip's ticks from an earlier trip's (hours apart), kept in
+  // state so rendering stays pure; a minute's precision is plenty.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Owners of lists that were already shared before join-request
   // notifications existed: ask once for the permission to show them.
@@ -694,7 +704,15 @@ export function HomeListWidget({
     );
   }
 
-  const items = selected.items;
+  // While someone shops a shared list, its ticks show here: what's taken, what wasn't
+  // found, and what's left - which goes first, so the collapsed card shows what remains.
+  const progress = selected.householdId ? listProgress(selected.items, nowMs) : null;
+  const stateOf = (item: (typeof selected.items)[number]) => listItemCheckState(item, nowMs);
+  const rank = (item: (typeof selected.items)[number]) => {
+    const state = stateOf(item);
+    return state.checked ? 2 : state.notFound ? 1 : 0;
+  };
+  const items = progress ? [...selected.items].sort((a, b) => rank(a) - rank(b)) : selected.items;
   const selectedSharing = sharing[selected.id] ?? OWN_UNSHARED;
   const visibleItems = expanded ? items : items.slice(0, COLLAPSED_ITEM_COUNT);
   const hiddenCount = items.length - visibleItems.length;
@@ -858,6 +876,20 @@ export function HomeListWidget({
           <Text style={styles.emptyText}>{he.myList.widget.emptyListHint}</Text>
         ) : (
           <>
+            {progress && (
+              <View style={styles.progressBox} accessibilityLiveRegion="polite">
+                <View style={styles.progressHeader}>
+                  <Text style={styles.progressTitle} numberOfLines={1}>
+                    {he.myList.widget.shoppingNow(progress.shoppers)}
+                  </Text>
+                  <Text style={styles.progressCount}>{he.myList.widget.takenProgress(progress.taken, progress.total)}</Text>
+                </View>
+                <ProgressBar value={progress.total === 0 ? 0 : (progress.taken + progress.notFound) / progress.total} />
+                {progress.notFound > 0 && (
+                  <Text style={styles.progressNotFound}>{he.myList.widget.notFoundCount(progress.notFound)}</Text>
+                )}
+              </View>
+            )}
             <View style={styles.itemsList}>
               {visibleItems.map((item) => {
                 const matchedId = item.classification
@@ -867,20 +899,30 @@ export function HomeListWidget({
                 // What was typed, and under it what was chosen for it (popup / in store).
                 const { name, chosen } = itemDisplay(item, products);
                 const icon = CATEGORY_ICON[product?.category ?? item.classification?.category ?? "other"];
-                // No checkbox: the list is for writing only - items are marked
-                // as collected on the route screen, which tracks that itself.
+                // No checkbox: the list is for writing only - items are marked as collected
+                // on the shopping screens, whose ticks on a shared list show here read-only.
+                const tick = stateOf(item);
                 return (
                   <Pressable key={item.id} style={styles.itemRow} onPress={openFullList}>
                     <View style={styles.itemIcon}>
                       <Text style={styles.itemIconText}>{icon}</Text>
                     </View>
                     <View style={styles.itemNames}>
-                      <Text style={styles.itemName} numberOfLines={1}>
+                      <Text style={[styles.itemName, tick.checked && styles.itemNameTaken]} numberOfLines={1}>
                         {name}
                       </Text>
                       {chosen ? (
                         <Text style={styles.itemChosen} numberOfLines={1}>
                           {chosen}
+                        </Text>
+                      ) : null}
+                      {tick.checked ? (
+                        <Text style={styles.itemTaken} numberOfLines={1}>
+                          ✓ {he.myList.widget.takenBy(item.checkedByName)}
+                        </Text>
+                      ) : tick.notFound ? (
+                        <Text style={styles.itemNotFound} numberOfLines={1}>
+                          {he.myList.widget.notFoundMark}
                         </Text>
                       ) : null}
                     </View>
@@ -1237,6 +1279,48 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: FONTS.regular,
     color: COLORS.neutral900,
+  },
+  itemNameTaken: {
+    color: COLORS.neutral500,
+    textDecorationLine: "line-through",
+  },
+  itemTaken: {
+    fontSize: 12,
+    fontFamily: FONTS.regular,
+    color: COLORS.green600,
+  },
+  itemNotFound: {
+    fontSize: 12,
+    fontFamily: FONTS.regular,
+    color: "#92400e",
+  },
+  progressBox: {
+    gap: 6,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.cyan50,
+  },
+  progressHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  progressTitle: {
+    flexShrink: 1,
+    fontSize: 14,
+    fontFamily: FONTS.bold,
+    color: COLORS.cyan700,
+  },
+  progressCount: {
+    fontSize: 13,
+    fontFamily: FONTS.regular,
+    color: COLORS.neutral700,
+  },
+  progressNotFound: {
+    fontSize: 12,
+    fontFamily: FONTS.regular,
+    color: "#92400e",
   },
   emptyText: {
     fontSize: 14,

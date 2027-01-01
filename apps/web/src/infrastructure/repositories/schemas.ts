@@ -171,6 +171,7 @@ export const shoppingListItemSchema = z.object({
   checkedByName: z.string().optional(),
   checkedAt: z.string().optional(),
   notFound: z.boolean().optional(),
+  notFoundAt: z.string().optional(),
   addedByUserId: z.string().optional(),
   // Must be listed: zod strips unknown keys, so without it every read and every
   // full-list save would silently drop the shopper's refinement choice.

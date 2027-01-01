@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { MapNode } from "@smartroute/core/domain/entities/map-node";
 import type { Route } from "@smartroute/core/domain/entities/route";
+import type { ShoppingList } from "@smartroute/core/domain/entities/shopping-list";
 import type { Store } from "@smartroute/core/domain/entities/store";
 import { he } from "@smartroute/core/i18n/he";
 import { shopperDepartmentName } from "@smartroute/core/map/department-name";
@@ -18,6 +19,7 @@ import { FONTS } from "@/constants/fonts";
 import { clearMyListCode, getMyListCode } from "@/lib/my-list-storage";
 import { loadCheckedItemIds, saveCheckedItemIds } from "@/lib/route-storage";
 import { routeToOtherPlace } from "@/lib/route-to-other-place";
+import { useSharedCheckSync } from "@/lib/use-shared-check-sync";
 import { useSharedListUpdates } from "@/lib/use-shared-list-updates";
 import { refreshMyListWidget } from "@/widgets/refresh-my-list-widget";
 
@@ -97,12 +99,29 @@ export default function RouteScreen() {
   }, [checkedItemIds, hydratedRouteId, routeId]);
 
   const stopViews = state.status === "ready" ? state.data.stopViews : [];
+  // The shared-list watcher's fetches also feed the progress sync below (one poll, not two).
+  const reconcileRef = useRef<((list: ShoppingList) => void) | null>(null);
+  const onSharedList = useCallback((list: ShoppingList) => reconcileRef.current?.(list), []);
   const sharedUpdates = useSharedListUpdates(
     state.status === "ready" ? state.data.route : null,
     state.status === "ready" ? state.data.store.id : null,
     checkedItemIds,
     !finished,
+    onSharedList,
   );
+  // On a shared list, the ticks go to the list too: the other participants see what's been
+  // taken, and someone shopping the same list at the same time sees this shopper's ticks.
+  const { reconcile } = useSharedCheckSync({
+    shareCode: sharedUpdates.shareCode,
+    enabled: !finished && hydratedRouteId === routeId,
+    checked: checkedItemIds,
+    notFound: notFoundItemIds,
+    setChecked: setCheckedItemIds,
+    setNotFound: setNotFoundItemIds,
+  });
+  useEffect(() => {
+    reconcileRef.current = reconcile;
+  }, [reconcile]);
 
   const unresolvedItems = useMemo(
     () => (state.status === "ready" ? (state.data.unresolvedItems ?? []) : []),

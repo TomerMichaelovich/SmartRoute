@@ -1,7 +1,8 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { itemDisplay } from "@smartroute/core/application/shopping-list/item-display";
+import { withoutCheckState } from "@smartroute/core/application/shopping-list/shared-checks";
 import { resolveBeforeBranch } from "@smartroute/core/application/classification/resolve-before-branch";
 import type { Product } from "@smartroute/core/domain/entities/product";
 import type { ShoppingList } from "@smartroute/core/domain/entities/shopping-list";
@@ -13,6 +14,7 @@ import { ProgressBar } from "@/components/ProgressBar";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { loadCheckedItemIds, saveCheckedItemIds } from "@/lib/route-storage";
+import { useSharedCheckSync } from "@/lib/use-shared-check-sync";
 import { refreshMyListWidget } from "@/widgets/refresh-my-list-widget";
 
 interface ChecklistRow {
@@ -78,6 +80,22 @@ export default function ListChecklistScreen() {
     if (hydrated) saveCheckedItemIds(checkedKey(code), checkedItemIds);
   }, [checkedItemIds, hydrated, code]);
 
+  // On a shared list, the ticks go to the list too (the other participants see the progress,
+  // a second shopper sees these ticks), and items others add or remove show up here.
+  const onList = useCallback((list: ShoppingList) => {
+    setState((prev) => (prev.status === "ready" && prev.list.updatedAt !== list.updatedAt ? { ...prev, list } : prev));
+  }, []);
+  useSharedCheckSync({
+    shareCode: state.status === "ready" && state.list.householdId ? code : null,
+    enabled: hydrated && !finishing,
+    checked: checkedItemIds,
+    notFound: notFoundItemIds,
+    setChecked: setCheckedItemIds,
+    setNotFound: setNotFoundItemIds,
+    poll: true,
+    onList,
+  });
+
   const groups = useMemo(() => {
     if (state.status !== "ready") return [];
     const productById = new Map(state.products.map((p) => [p.id, p]));
@@ -136,7 +154,8 @@ export default function ListChecklistScreen() {
     // Before the removal, so the trip's snapshot still has the bought items.
     if (tripSaved.current === null) tripSaved.current = await recordTrip(boughtIds);
     try {
-      if (boughtIds.size > 0) await removeBoughtItems(boughtIds);
+      // Also when nothing was bought, so no "not found" stays showing to the participants.
+      if (boughtIds.size > 0 || notFoundItemIds.size > 0) await removeBoughtItems(boughtIds);
     } catch {
       setFinishing(false);
       Alert.alert(he.common.error);
@@ -173,9 +192,9 @@ export default function ListChecklistScreen() {
     }
   }
 
-  // Saves the list minus the bought items. Starts from the server's copy, so items
-  // someone added mid-shop are kept; if it changed again before the save (409), the
-  // removal is reapplied to the newer copy once.
+  // Saves the list minus the bought items, the rest unticked for the next trip. Starts from
+  // the server's copy, so items someone added mid-shop are kept; if it changed again before
+  // the save (409), the removal is reapplied to the newer copy once.
   async function removeBoughtItems(boughtIds: Set<string>) {
     const res = await apiFetch(`/api/lists/${code}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -185,7 +204,7 @@ export default function ListChecklistScreen() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: list.items.filter((item) => !boughtIds.has(item.id)),
+          items: list.items.filter((item) => !boughtIds.has(item.id)).map(withoutCheckState),
           expectedUpdatedAt: list.updatedAt,
         }),
       });

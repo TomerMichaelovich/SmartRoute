@@ -36,6 +36,8 @@ export function useSharedListUpdates(
   checkedItemIds: Set<string>,
   /** False once the shopper finishes - from then on list changes are their own doing. */
   enabled = true,
+  /** Each fetched copy of the list (the shopping progress sync merges its ticks). */
+  onList?: (list: ShoppingList) => void,
 ) {
   const router = useRouter();
   const { user } = useAuth();
@@ -48,10 +50,12 @@ export function useSharedListUpdates(
   const itemNames = useRef(new Map<string, string>());
   const pendingRef = useRef(pending);
   const checkedRef = useRef(checkedItemIds);
+  const onListRef = useRef(onList);
   useEffect(() => {
     pendingRef.current = pending;
     checkedRef.current = checkedItemIds;
-  }, [pending, checkedItemIds]);
+    onListRef.current = onList;
+  }, [pending, checkedItemIds, onList]);
 
   // Only shared lists are watched - nobody else can change a private one. Fetched with this
   // branch's storeId, so the products are what's actually on these shelves.
@@ -90,11 +94,14 @@ export function useSharedListUpdates(
     }
 
     async function check() {
-      if (AppState.currentState !== "active" || pendingRef.current) return;
+      if (AppState.currentState !== "active") return;
       try {
         const res = await apiFetch(`/api/lists/${watched!.shareCode}`);
         if (!res.ok) return;
         const { list }: { list: ShoppingList } = await res.json();
+        onListRef.current?.(list);
+        // Fetched anyway for the progress sync; additions wait while a popup is open.
+        if (pendingRef.current) return;
         const listIds = new Set(list.items.map((i) => i.id));
 
         // Others' additions only - an item this shopper added themselves isn't news to them.
@@ -213,5 +220,5 @@ export function useSharedListUpdates(
     }
   }
 
-  return { pending, busy, choose, later, confirm };
+  return { pending, busy, choose, later, confirm, shareCode: watched?.shareCode ?? null };
 }

@@ -276,6 +276,22 @@ export const he = {
         if (n === 2) return "עוד שני מוצרים";
         return `עוד ${n} מוצרים`;
       },
+      // Live progress while someone shops a shared list (their ticks on the route / list screen).
+      shoppingNow(names: string[]): string {
+        if (names.length === 0) return "בקנייה עכשיו";
+        const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} ו${names[names.length - 1]}`;
+        return `${who} בקנייה עכשיו`;
+      },
+      takenProgress(taken: number, total: number): string {
+        return `נלקחו ${taken} מתוך ${total}`;
+      },
+      notFoundCount(n: number): string {
+        return n === 1 ? "מוצר אחד לא נמצא" : `${n} לא נמצאו`;
+      },
+      takenBy(name: string | undefined): string {
+        return name ? `נלקח · ${name}` : "נלקח";
+      },
+      notFoundMark: "לא נמצא",
     },
     manage: {
       title: "הרשימות שלי",

@@ -13,6 +13,8 @@ export interface ShoppingListItem {
   checkedByName?: string;
   checkedAt?: string;
   notFound?: boolean;
+  // When it was marked not found - like checkedAt, lets a stale mark from an earlier trip be ignored.
+  notFoundAt?: string;
   addedByUserId?: string;
   // Which concrete product the shopper meant, chosen in the cheapest-basket
   // refinement popup ("חלב" -> "תנובה 3% 1 ל'"). Shared like the rest of the item.

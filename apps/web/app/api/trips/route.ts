@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { buildTripItems } from "@smartroute/core/application/shopping-list/build-trip-snapshot";
+import { withoutCheckState } from "@smartroute/core/application/shopping-list/shared-checks";
 import { normalizeShareCode } from "@smartroute/core/application/shopping-list/generate-share-code";
 import type { ShoppingList } from "@smartroute/core/domain/entities/shopping-list";
 import type { ShoppingTrip } from "@smartroute/core/domain/entities/shopping-trip";
@@ -64,7 +65,8 @@ export async function POST(request: Request) {
     // Once per trip: drop the bought items, keep what wasn't found or wasn't picked up.
     if (!alreadyRecorded) {
       const collected = new Set(collectedItemIds);
-      const remaining = list.items.filter((item) => !collected.has(item.id));
+      // What stays is back to unticked for the next trip (no "not found" left showing either).
+      const remaining = list.items.filter((item) => !collected.has(item.id)).map(withoutCheckState);
       await shoppingListRepository.updateItems(list.id, remaining, new Date().toISOString());
       notifyListChanged(list, user.id);
     }

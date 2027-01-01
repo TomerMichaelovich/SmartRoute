@@ -156,11 +156,11 @@ export class PgShoppingListRepository implements IShoppingListRepository {
   }
 
   async setItemNotFound(listId: string, itemId: string, notFound: boolean): Promise<void> {
-    await this.mapMatchingItem(
-      listId,
-      itemId,
-      sql`(e || ${JSON.stringify({ notFound })}::jsonb)`,
-    );
+    // Stamped like checkedAt, so a mark left from an earlier trip can be told apart.
+    const patch = notFound
+      ? sql`(e || ${JSON.stringify({ notFound: true, notFoundAt: new Date().toISOString() })}::jsonb)`
+      : sql`((e - 'notFoundAt') || '{"notFound":false}'::jsonb)`;
+    await this.mapMatchingItem(listId, itemId, patch);
   }
 
   async setItemVariant(listId: string, itemId: string, variant: ShoppingListItemVariant | null): Promise<void> {
