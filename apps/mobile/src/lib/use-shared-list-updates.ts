@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";
 import { rankStoreCandidates } from "@smartroute/core/application/classification/rank-store-candidates";
+import { listItemCheckState } from "@smartroute/core/application/shopping-list/shared-checks";
 import type { HouseholdMemberView } from "@smartroute/core/domain/entities/household";
 import type { Product } from "@smartroute/core/domain/entities/product";
 import type { Route } from "@smartroute/core/domain/entities/route";
@@ -48,6 +49,9 @@ export function useSharedListUpdates(
   const members = useRef<HouseholdMemberView[] | null>(null);
   // Item names as last seen, so a removed item can still be named.
   const itemNames = useRef(new Map<string, string>());
+  // Items marked taken on the list as last seen: one that then leaves the list was bought
+  // (another shopper finished), not taken off it - no popup for that.
+  const takenOnList = useRef(new Set<string>());
   const pendingRef = useRef(pending);
   const checkedRef = useRef(checkedItemIds);
   const onListRef = useRef(onList);
@@ -100,15 +104,24 @@ export function useSharedListUpdates(
         if (!res.ok) return;
         const { list }: { list: ShoppingList } = await res.json();
         onListRef.current?.(list);
+        const listIds = new Set(list.items.map((i) => i.id));
+        // Before the popup check, so an item bought while a popup is open is still known as taken.
+        // Items no longer on the list keep their last state.
+        const nowMs = Date.now();
+        for (const item of list.items) {
+          if (listItemCheckState(item, nowMs).checked) takenOnList.current.add(item.id);
+          else takenOnList.current.delete(item.id);
+        }
         // Fetched anyway for the progress sync; additions wait while a popup is open.
         if (pendingRef.current) return;
-        const listIds = new Set(list.items.map((i) => i.id));
 
         // Others' additions only - an item this shopper added themselves isn't news to them.
         const added = list.items.filter(
           (i) => !inRoute.has(i.id) && !handledIds.current.has(i.id) && (!user || i.addedByUserId !== user.id),
         );
-        const removedIds = onStops.filter((id) => !listIds.has(id) && !handledIds.current.has(id));
+        const removedIds = onStops.filter(
+          (id) => !listIds.has(id) && !handledIds.current.has(id) && !takenOnList.current.has(id),
+        );
         for (const item of list.items) itemNames.current.set(item.id, item.rawText);
         if (added.length === 0 && removedIds.length === 0) return;
 

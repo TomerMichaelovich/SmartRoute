@@ -652,6 +652,7 @@ export const he = {
       skip: "לא לקנות",
       confirm: "עדכון המסלול",
       later: "לא עכשיו",
+      gotIt: "הבנתי",
     },
   },
   promotions: {

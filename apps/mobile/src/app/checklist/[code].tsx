@@ -11,10 +11,12 @@ import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { ChecklistItem } from "@/components/ChecklistItem";
 import { ProgressBar } from "@/components/ProgressBar";
+import { SharedListUpdateModal } from "@/components/SharedListUpdateModal";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { loadCheckedItemIds, saveCheckedItemIds } from "@/lib/route-storage";
 import { useSharedCheckSync } from "@/lib/use-shared-check-sync";
+import { useSharedListNotice } from "@/lib/use-shared-list-notice";
 import { refreshMyListWidget } from "@/widgets/refresh-my-list-widget";
 
 interface ChecklistRow {
@@ -81,13 +83,22 @@ export default function ListChecklistScreen() {
   }, [checkedItemIds, hydrated, code]);
 
   // On a shared list, the ticks go to the list too (the other participants see the progress,
-  // a second shopper sees these ticks), and items others add or remove show up here.
-  const onList = useCallback((list: ShoppingList) => {
-    setState((prev) => (prev.status === "ready" && prev.list.updatedAt !== list.updatedAt ? { ...prev, list } : prev));
-  }, []);
+  // a second shopper sees these ticks), and items others add or remove show up here -
+  // with a popup saying what changed, as on the route.
+  const sharedCode = state.status === "ready" && state.list.householdId ? code : null;
+  const syncing = hydrated && !finishing;
+  const sharedNotice = useSharedListNotice(sharedCode, syncing);
+  const observeList = sharedNotice.observe;
+  const onList = useCallback(
+    (list: ShoppingList) => {
+      observeList(list);
+      setState((prev) => (prev.status === "ready" && prev.list.updatedAt !== list.updatedAt ? { ...prev, list } : prev));
+    },
+    [observeList],
+  );
   useSharedCheckSync({
-    shareCode: state.status === "ready" && state.list.householdId ? code : null,
-    enabled: hydrated && !finishing,
+    shareCode: sharedCode,
+    enabled: syncing,
     checked: checkedItemIds,
     notFound: notFoundItemIds,
     setChecked: setCheckedItemIds,
@@ -268,6 +279,28 @@ export default function ListChecklistScreen() {
           {finishing ? he.common.loading : he.route.finishShopping}
         </Button>
       )}
+
+      <SharedListUpdateModal
+        mode="list"
+        visible={sharedNotice.notice !== null}
+        adderName={sharedNotice.notice?.adderName ?? ""}
+        removerName={sharedNotice.notice?.removerName ?? ""}
+        additions={(sharedNotice.notice?.added ?? []).map((item) => ({
+          itemId: item.id,
+          rawText: item.rawText,
+          options: [],
+          chosenProductId: null,
+        }))}
+        removals={(sharedNotice.notice?.removed ?? []).map((r) => ({
+          itemId: r.itemId,
+          name: r.name,
+          collected: checkedItemIds.has(r.itemId),
+        }))}
+        busy={false}
+        onChoose={() => {}}
+        onConfirm={sharedNotice.dismiss}
+        onLater={sharedNotice.dismiss}
+      />
     </ScrollView>
   );
 }

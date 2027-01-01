@@ -32,6 +32,11 @@ interface SharedListUpdateModalProps {
   onChoose: (itemId: string, productId: string | null) => void;
   onConfirm: () => void;
   onLater: () => void;
+  /**
+   * "list": shopping from the list itself (no map) - the new items are already on screen
+   * and there's no route to re-plan, so it only tells what changed.
+   */
+  mode?: "route" | "list";
 }
 
 /**
@@ -49,9 +54,11 @@ export function SharedListUpdateModal({
   onChoose,
   onConfirm,
   onLater,
+  mode = "route",
 }: SharedListUpdateModalProps) {
   const t = he.route.sharedUpdate;
-  const changesRoute = removals.length > 0 || additions.some((e) => e.chosenProductId !== null);
+  const listMode = mode === "list";
+  const changesRoute = !listMode && (removals.length > 0 || additions.some((e) => e.chosenProductId !== null));
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onLater}>
       <View style={styles.backdrop}>
@@ -65,7 +72,7 @@ export function SharedListUpdateModal({
                 {additions.map((entry) => (
                   <View key={entry.itemId} style={styles.entry}>
                     <Text style={styles.entryName}>{entry.rawText}</Text>
-                    {entry.options.length === 0 ? (
+                    {listMode ? null : entry.options.length === 0 ? (
                       <Text style={styles.warning}>{t.notCarried}</Text>
                     ) : (
                       <>
@@ -117,7 +124,7 @@ export function SharedListUpdateModal({
 
           <View style={styles.actions}>
             <Button onPress={changesRoute ? onConfirm : onLater} disabled={busy} fullWidth>
-              {busy ? he.common.loading : changesRoute ? t.confirm : t.later}
+              {busy ? he.common.loading : changesRoute ? t.confirm : listMode ? t.gotIt : t.later}
             </Button>
             {changesRoute && (
               <Pressable onPress={onLater} disabled={busy} hitSlop={8} accessibilityRole="button">
